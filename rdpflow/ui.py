@@ -16,6 +16,7 @@ from .dialogs import (
     DESKTOP_SCALE_LABELS,
     DISPLAY_LABELS,
     EXPERIENCE_LABELS,
+    MICROPHONE_HINT,
     QUALITY_LABELS,
     RESOLUTION_LABELS,
     WINDOW_FIT_HINT,
@@ -718,6 +719,7 @@ class RDPFlowWindow(Adw.ApplicationWindow):
         experience.append(window_fit)
         for field_name, tooltip in (
             ("clipboard", ""),
+            ("microphone", MICROPHONE_HINT),
             ("auto_reconnect", _("断开后自动重试，最多 5 次")),
         ):
             switch = rows.switch(field_name, EXPERIENCE_LABELS[field_name], tooltip)

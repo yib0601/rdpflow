@@ -136,6 +136,14 @@ def build_arguments(
         arguments.append("+clipboard")
     if connection.audio_mode != "none":
         arguments.append(f"/audio-mode:{connection.audio_mode}")
+    # 音频输入与音频输出是两条独立通道：/audio-mode 只管远程声音往哪播，
+    # 远程 Windows 能不能看到「远程音频输入」这台录音设备只看有没有 /microphone。
+    # 不下发这一项时，远程「设置 → 系统 → 声音 → 输入」里就是"无法找到输入设备"。
+    # 不带参数时 FreeRDP 自己按可用后端依次尝试（Linux: pulse → oss → alsa，
+    # Windows: winmm），本机一个录音设备都没有时它只记一行日志、不注册通道，
+    # 会话照常建立，所以默认开着的失败面很小。
+    if connection.microphone:
+        arguments.append("/microphone")
     if connection.wallpaper:
         arguments.append("+wallpaper")
     else:

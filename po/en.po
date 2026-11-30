@@ -120,6 +120,15 @@ msgstr "Could not save the connection: {error}"
 msgid "共享剪贴板"
 msgstr "Shared clipboard"
 
+#: rdpflow/dialogs.py:42
+#: rdpflow/dialogs.py:498
+msgid "共享麦克风"
+msgstr "Share microphone"
+
+#: rdpflow/dialogs.py:50
+msgid "把本机麦克风共享给远程：远程「设置 → 声音 → 输入」里会出现一台远程音频输入设备。与上面的「音频」（远程声音往哪播）互不影响。"
+msgstr "Share this machine's microphone with the remote session: a \"Remote Audio\" input device appears under Settings → Sound → Input there. Unrelated to Audio output above, which picks where remote sound is played."
+
 #: rdpflow/models.py:324
 msgid "共享名称只能包含字母、数字、下划线和连字符"
 msgstr "The share name may only contain letters, digits, underscores and hyphens"
@@ -737,9 +746,9 @@ msgstr "Config file: {path}"
 msgid "面向 Linux 日常远程 Windows 的现代连接工具。"
 msgstr "A modern connection tool for everyday remote Windows sessions from Linux."
 
-#: rdpflow/dialogs.py:481
-msgid "音频"
-msgstr "Audio"
+#: rdpflow/dialogs.py:491
+msgid "音频输出"
+msgstr "Audio output"
 
 #: rdpflow/dialogs.py:53
 msgid "首次信任（推荐）"

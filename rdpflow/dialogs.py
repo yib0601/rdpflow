@@ -39,8 +39,17 @@ EXPERIENCE_LABELS = {
     "display_mode": _("显示方式"),
     "window_fit": _("窗口适配"),
     "clipboard": _("共享剪贴板"),
+    "microphone": _("共享麦克风"),
     "auto_reconnect": _("断线自动重连"),
 }
+
+# 麦克风要说的只有一件反直觉的事：它和上面那个「音频」下拉不是一回事。
+# 「音频」管远程声音往哪播（输出），这一项管本机麦克风能不能被远程当成录音设备（输入），
+# 后者要 FreeRDP 注册 audin 通道才会在远程「声音 → 输入」里出现。
+MICROPHONE_HINT = _(
+    "把本机麦克风共享给远程：远程「设置 → 声音 → 输入」里会出现一台远程音频输入设备。"
+    "与上面的「音频」（远程声音往哪播）互不影响。"
+)
 
 
 QUALITY_LABELS = {
@@ -478,8 +487,16 @@ class ConnectionEditorDialog(Adw.Dialog):
             "auto_reconnect", _("断线自动重连"), _("断开后自动重试，最多 5 次")
         )
         experience.add(self.auto_reconnect)
-        self.audio_mode = combo_row(_("音频"), AUDIO_MODES, AUDIO_LABELS, connection.audio_mode)
+        self.audio_mode = combo_row(
+            _("音频输出"), AUDIO_MODES, AUDIO_LABELS, connection.audio_mode
+        )
         experience.add(self.audio_mode)
+        # 输入必须紧挨着「音频输出」：两者在 FreeRDP 里是两条独立通道（rdpsnd / audin），
+        # 放在壁纸后面会被误读成"输出设置的下半截"，而它们恰恰互不影响。
+        self.microphone = self.experience_rows.switch(
+            "microphone", EXPERIENCE_LABELS["microphone"], MICROPHONE_HINT
+        )
+        experience.add(self.microphone)
         self.wallpaper = Adw.SwitchRow()
         self.wallpaper.set_title(_("显示远程壁纸"))
         self.wallpaper.set_active(connection.wallpaper)

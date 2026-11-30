@@ -135,6 +135,32 @@ class MigrationTests(unittest.TestCase):
         self.assertFalse(store.migrated)
         self.assertEqual(connections[0].resolution, "1920x1080")
 
+    def test_saved_connection_without_microphone_field_gets_the_new_default(self):
+        """麦克风注入是新增的默认项，老配置里没有这个键。
+
+        读取时缺字段要回落到 EXPERIENCE_DEFAULTS（开着），否则已有连接永远
+        升不上新默认 —— 只改出厂值的迁移只对新建连接生效。
+        """
+        self.write_document(
+            {"version": 4, "connections": [{"name": "老连接", "host": "192.0.2.10"}]}
+        )
+        store = ConnectionStore(self.path)
+        connections = store.load()
+        self.assertFalse(store.migrated)
+        self.assertTrue(connections[0].microphone)
+
+    def test_explicit_microphone_false_survives_round_trip(self):
+        self.write_document(
+            {
+                "version": 4,
+                "connections": [
+                    {"name": "关掉麦", "host": "192.0.2.10", "microphone": False}
+                ],
+            }
+        )
+        store = ConnectionStore(self.path)
+        self.assertFalse(store.load()[0].microphone)
+
     def test_legacy_scaling_pair_becomes_client_fit(self):
         """v2 出厂默认是「两项都开」，那批连接用户没动过，跟着升级成客户端缩放。"""
         self.write_document(

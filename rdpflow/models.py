@@ -31,6 +31,13 @@ WINDOW_FITS = (WINDOW_FIT_CLIENT, WINDOW_FIT_SERVER, WINDOW_FIT_OFF)
 
 DEFAULT_AUDIO_MODE = "redirect"
 DEFAULT_CERTIFICATE_MODE = "tofu"
+# 音频输入（麦克风）默认注入：远程 Windows 的「声音 → 输入」里那台「远程音频输入」
+# 就是 audin 通道带来的，不下发 /microphone 时它压根不存在，远程会议 / 录音只能听到
+# 本机扬声器却传不出声音。开启的代价可以忽略 —— 本机没有任何录音设备时，FreeRDP 的
+# audin 插件只打一行 "No microphone device could be found." 就不注册通道，
+# 会话照常建立（channels/audin/client/audin_main.c 里显式这么处理，因为返回错误会让
+# 客户端判定"缺少麦克风"直接断开）。出厂值只在 EXPERIENCE_DEFAULTS 里写一次，
+# 这里不另立常量，免得两处说法各自漂移。
 
 # 「自动」画布没有任何本机屏幕信息时的兜底值：宁可给一个能看清的尺寸，
 # 也不要用 1920x1080 硬顶 —— 屏幕比它小时窗口会被 WM 钳住，远程桌面跟着缩水。
@@ -49,6 +56,7 @@ EXPERIENCE_DEFAULTS: dict[str, object] = {
     "display_mode": "window",
     "window_fit": WINDOW_FIT_CLIENT,
     "clipboard": True,
+    "microphone": True,
     "auto_reconnect": True,
 }
 EXPERIENCE_FIELDS: tuple[str, ...] = tuple(EXPERIENCE_DEFAULTS)
@@ -85,7 +93,7 @@ def apply_experience_options(
         resolved["display_mode"] = DEFAULT_DISPLAY_MODE
     if resolved["window_fit"] not in WINDOW_FITS:
         resolved["window_fit"] = DEFAULT_WINDOW_FIT
-    for key in ("clipboard", "auto_reconnect"):
+    for key in ("clipboard", "microphone", "auto_reconnect"):
         resolved[key] = bool(resolved[key])
     return resolved
 
@@ -216,6 +224,7 @@ class Connection:
     window_fit: str = DEFAULT_WINDOW_FIT
     fullscreen_bar: bool = True
     clipboard: bool = bool(EXPERIENCE_DEFAULTS["clipboard"])
+    microphone: bool = bool(EXPERIENCE_DEFAULTS["microphone"])
     audio_mode: str = DEFAULT_AUDIO_MODE
     shared_folder: str = ""
     share_name: str = "Transfer"

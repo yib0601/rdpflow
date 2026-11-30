@@ -37,6 +37,12 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="0.3.3" date="2026-11-30">
+      <description>
+        <p>Microphone input is redirected by default, so the remote session gets a usable audio input device on top of the audio output it already had.</p>
+        <p>A new "Share microphone" switch in the connection settings turns the parameter off, and the existing audio dropdown is now labelled audio output to keep the two directions apart.</p>
+      </description>
+    </release>
     <release version="0.3.2" date="2026-11-28">
       <description>
         <p>The two exclusive scaling switches are now a single window fit option: scale on the client, ask the server to resize, or turn it off.</p>

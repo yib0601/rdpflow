@@ -113,6 +113,36 @@ class ArgumentTests(unittest.TestCase):
         self.assertNotIn("+auto-reconnect", arguments)
         self.assertNotIn("/auto-reconnect-max-retries:5", arguments)
 
+    def test_microphone_is_injected_by_default(self):
+        """麦克风默认注入：远程「声音 → 输入」里那台远程音频输入设备就靠 /microphone。
+
+        不下发时远程 Windows 的输入列表是"无法找到输入设备"，会议和录音只能听不能说。
+        音频输出（/audio-mode）与音频输入是两条独立通道，这里钉住默认同时下发。
+        """
+        profile = Connection(host="192.0.2.10")
+        arguments = build_arguments(profile, None)
+        self.assertIn("/microphone", arguments)
+        self.assertIn("/audio-mode:redirect", arguments)
+
+    def test_microphone_can_be_disabled(self):
+        profile = Connection(host="192.0.2.10", microphone=False)
+        self.assertNotIn("/microphone", build_arguments(profile, None))
+
+    def test_microphone_survives_shared_defaults(self):
+        """全局默认里关掉麦克风后，走 with_defaults 新建的连接也要跟着关。"""
+        profile = Connection.with_defaults({"microphone": False}, host="192.0.2.10")
+        self.assertFalse(profile.microphone)
+        self.assertNotIn("/microphone", build_arguments(profile, None))
+
+    def test_microphone_is_a_plain_switch_without_value(self):
+        """裸 /microphone 最稳：后端优先级交给 FreeRDP（Linux pulse→oss→alsa，Windows winmm）。
+
+        写死 sys:alsa 会在没有 ALSA 的机器（纯 PipeWire / Flatpak）上直接失败。
+        """
+        arguments = build_arguments(Connection(host="192.0.2.10"), None)
+        sent = [item for item in arguments if item.startswith("/microphone")]
+        self.assertEqual(sent, ["/microphone"])
+
 
 class LauncherTests(unittest.TestCase):
     def test_stop_escalates_to_kill_after_timeout(self):
