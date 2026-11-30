@@ -1,13 +1,154 @@
 # RDPFlow
 
-原生 RDP 连接管理器：GTK 4 + libadwaita 构建，底层调用 FreeRDP，把「每次手敲一长串
-`xfreerdp3` 参数」变成可以存下来、能复用的连接条目。
+原生 RDP 连接管理器：GTK 4 + libadwaita 做界面，RDP 协议本身交给 FreeRDP。它要解决的具体
+问题是 `xfreerdp3` 那串一次几十个开关、记不住也存不下的命令行——把这些开关收进一条能保存、
+能搜索、能复用的连接条目；NLA、TLS、证书校验、图形管线、音频、剪贴板与重定向仍然全部由
+FreeRDP 负责，本项目不重新实现协议。
 
 发布 RPM / deb / Flatpak / AppImage / 便携包 / Windows 安装包，覆盖 x86_64 与 arm64。
 
 [![CI](https://github.com/yib0601/rdpflow/actions/workflows/ci.yml/badge.svg)](https://github.com/yib0601/rdpflow/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/yib0601/rdpflow)](https://github.com/yib0601/rdpflow/releases)
 [![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue)](LICENSE)
+
+## 技术原理
+
+### 一句话架构：三个职责，一条进程边界
+
+RDPFlow 既不实现 RDP，也不链接 FreeRDP 的库。它只做三件事——**存配置**、**算参数**、
+**托管一个 FreeRDP 子进程**——协议栈整个在子进程里。进程边界同时是责任边界：界面侧不需要
+任何协议内部状态，FreeRDP 退出时这边只拿到一个退出码和若干行日志，失败处理就只剩「把日志
+给用户看」这一种；反过来，RDPFlow 不认识的会话状态也不会被它改坏。
+
+一次连接的完整路径（标出的都是源码里真实存在的函数）：
+
+```
+ui.connect_profile
+  ├─ keyring.get(id)                      「记住密码」时从桌面密码库取
+  └─ ui.start_session
+       ├─ layout.primary_screen()         主显示器逻辑尺寸 + 缩放因子
+       ├─ freerdp.build_arguments(...)    配置 → argv（画布、缩放、重定向、网关、画质）
+       ├─ runtime.handoff_mode()          选参数交接通道：POSIX 用 fd，Windows 用文件
+       └─ Popen(xfreerdp3, /args-from:fd:N | /args-from:file:PATH)
+            ├─ stdout 与 stderr 合流 → 守护线程逐行读 → GLib.idle_add → 日志面板（密码脱敏）
+            └─ 退出码 → ui.session_finished：0 或已知的正常断开码算正常，其余判失败
+```
+
+启动子进程之前先跑 `Connection.validate()`：主机、端口、网关端口、共享名不合法就在本进程
+里抛 `FreeRDPError`，不启动子进程、也不留一个空转的会话状态。
+
+### 凭据：密码不进 argv，也不进配置文件
+
+两处都得堵，只堵一处等于没堵。
+
+**存**：`keyring.PasswordKeyring` 走 libsecret 的 Secret Service（D-Bus 上的标准密码库
+接口，GNOME 会话里就是「密码和密钥」），条目用 schema `io.github.rdpflow.Connection`
+加 `connection_id` / `kind` 两个属性索引。配置文件里只留一个 `remember_password: true`——
+`Connection.to_dict()` 在序列化前显式 `pop("password")`，所以密码连键都不会出现在
+`connections.json` 里。机器上没有密码库时 `available` 为假，界面把「记住密码」开关置灰，
+降级成每次手动输入。
+
+**传**：POSIX 上 `os.pipe()` 建匿名管道，子进程只拿读端（`pass_fds=(read_fd,)` 配合
+`close_fds=True`），父进程把完整参数表按行写进写端，命令行上只有 `/args-from:fd:N`。
+`/p:` 那一行只存在于管道里，`ps` 与 `/proc/<pid>/cmdline` 都看不到。
+Windows 上没有这条路：`CreateProcess` 会重排句柄编号，`/args-from:fd:<n>` 拿到的会是别的
+句柄，所以退化成 `%LOCALAPPDATA%\rdpflow\run\args-*.txt`——落在该目录而不是 `%TEMP%`
+共享根目录，靠目录继承的 ACL 把可读面收窄到当前用户，FreeRDP 解析完由看门狗线程在进程
+退出时删除。
+
+**显示**：子进程的 stdout 与 stderr 合流后逐行进日志面板，进面板之前统一过
+`sanitize_output()`，把本次密码替换成 `***`——子进程把参数打进错误行也不会泄漏。
+缓冲区超过 20 万字符时从头部裁掉。
+
+### 画布与缩放：从显示器尺寸算到 `/size` 与 `/scale-desktop`
+
+`/size:WxH` 不是常量。`resolution = auto`（出厂默认）时走 `models.canvas_for_screen()`：
+主显示器逻辑尺寸 × 缩放因子（HiDPI 下换回物理像素，否则远程画面会被放大成糊的）→ 减掉
+窗口装饰 24×96 → 夹到下限 1024×640 → 向下取偶数。拿不到屏幕时用 1600×900 兜底，
+永远给出一个具体值，`build_arguments()` 里不留猜测分支。
+
+远程 Windows 的字号由 `/scale-desktop` 决定，那是它自己的 DPI。`auto` 时把本机缩放因子
+×100 下发（本机 200% → 远程 200%），两边观感才对得上；显式给百分比则原样下发。
+
+窗口适配是一个三态字段而不是两个开关，原因在 FreeRDP 侧：它把「客户端缩放」和「服务端改
+分辨率」当互斥项，同时下发会直接拒绝启动并报
+`Smart sizing and dynamic resolution are mutually exclusive options`。用两个布尔存一件
+三选一的事，就得为「同时开启」这个不可能状态在编辑器联动、提示行、toast 和「未下发」日志
+四处各写一遍规则；一个字段让这种状态在结构上就不存在。
+
+| 取值 | 下发参数 | 效果 |
+|---|---|---|
+| `client`（默认） | `/smart-sizing:on` | 画面等比缩放到窗口。纯客户端侧，任何服务端都兑现；放大是位图放大，略软 |
+| `server` | `+dynamic-resolution` | 请求服务端跟随窗口改分辨率，画面原生清晰。要服务端接受 DisplayControl 的重设尺寸请求才兑现 |
+| `off` | 都不下发 | 画面 1:1，窗口变化时裁剪或留边 |
+
+出厂默认 `client`。`server` 在把分辨率绑在物理显示器上的实现（如 gnome-remote-desktop）上
+兑现不了——实测请求 `/size:1392x784`，服务端回的仍是 `ResetGraphics 1920x1080`，于是窗口
+一放大，画面就缩在左上角、其余部分是没画过的纯黑。需要服务端真正跟随窗口改分辨率的场景
+（如远程 Windows）才切到 `server`。
+
+### 配置：一份 JSON、四版迁移、原子写入
+
+`~/.config/rdpflow/connections.json`（Windows 是 `%APPDATA%\rdpflow\`）只有三个顶层键：
+`version`、`experience_defaults`、`connections`。
+
+- **原子写**：同目录 `mkstemp` 建临时文件 → `json.dump` → `fsync` → `chmod 0600` →
+  `os.replace` 覆盖。断电、并发启动、写到一半被 kill 都不会留下半截文件；0600 是因为
+  文件里有主机名、账号和共享目录路径。
+- **读坏了不覆盖**：JSON 解析失败或结构不对，原文件先改名成
+  `connections.json.corrupt-<时间戳>` 再报错，用户的连接列表至少还在磁盘上。
+- **默认值单一来源**：`models.EXPERIENCE_DEFAULTS` 八项，新建连接、编辑器「恢复默认」、
+  详情页「存为全局默认」全从这里取，不在别处写死。
+
+老配置由 `store.migrate_document()` 按 v1→v2→v3→v4 逐级折算，迁移过的文档立刻回写
+（下次启动不必再判断，用户也不会停在「看着没改、其实每次都在升级」的状态里），随后用一条
+toast 说明：
+
+- `version: 1` 里等于旧出厂默认的 `1920x1080` 会改写为 `auto`；手选过的其他分辨率
+  （如 `2560x1440`）保持原样。
+- `version: 2`/`version: 3` 的两个缩放开关按 `(dynamic_resolution, smart_sizing)` 折算成
+  `window_fit`：`(true, false)` → `server`，其余开着的组合 → `client`（客户端缩放一直优先），
+  两项都关 → `off`。
+
+### 检查更新：一条 GET，按分发形态挑包
+
+`update.fetch_latest()` 只发一个带 6 秒超时的 GET，用标准库 `urllib` 而不是 requests
+（Windows 的 PyInstaller 包里没有 requests，为一个请求多带一个纯 Python 依赖不值当）。
+GitHub API 在没有 `User-Agent` 时直接回 403，所以请求头固定带项目名。
+
+- **地址随渠道变**：`/releases/latest` 取最新正式版；源码运行时改用
+  `/releases?per_page=5` 自己挑版本号最大的那条（可能全是预发布）。
+- **版本比较不靠字符串**：`parse_version()` 抽出第一段连续数字成元组，长度不同补 0，
+  于是 `0.10.0 > 0.9.9`、`0.4` 与 `0.4.0` 算同一版；读不出数字的 tag 一律判「不是新版本」，
+  不拿一个看不懂的标签弹窗打扰用户。
+- **挑包按渠道 token 打分**，渠道判据全部取自运行时既有事实：`APPIMAGE` 环境变量、
+  `/.flatpak-info` 标记文件、冻结 + `os.name == "nt"`、`/etc/redhat-release`。校验和与签名
+  文件不参与推荐；同渠道有多个包时把文件名一并显示，由用户按架构自己挑。
+- **线程模型**：查询在守护线程里跑，结果经 `GLib.idle_add` 回主线程，期间按钮置灰；
+  网络不通、HTTP 非 200、返回体读不懂三档各给一句可执行文案。
+
+### 分发形态：差异只收在一层里
+
+`runtime.py` 是最底层的叶子模块（只依赖标准库），把「跑在哪、资源在哪、FreeRDP 叫什么、
+参数走哪条通道」收成四个函数：`bundle_dir()`（PyInstaller 冻结后问 `sys._MEIPASS`）、
+`config_dir()`、`freerdp_candidates()`、`handoff_mode()`。上层模块不再各自
+`if sys.platform` 一遍，这也是 `models` 与 `runtime` 能在无 GUI 环境里被单测的原因。
+
+AppImage 与 Flatpak 这两处的代价写进了构建脚本，而不是留给用户猜：
+
+- **AppImage**：自带 Python 3.12、GTK 4.14、libadwaita 1.5、FreeRDP 3.32 与整条库闭包
+  （约 48 MB），宿主不必装 GTK、也不必装 Flatpak 运行时。代价是宿主 glibc ≥ 2.38——
+  这个下限由构建镜像 `ubuntu:24.04` 决定，在 glibc 更新的宿主上直接打出来的包会在老发行版
+  上 `GLIBC_2.43 not found` 启动即死。
+- **Flatpak**：清单自己编译 FreeRDP（`org.gnome.Platform` 运行时里没有它），只编 X11 客户端
+  那一个可执行文件。`--socket=wayland` 与 `--socket=x11` 必须同时给：只给 `fallback-x11`
+  时 Wayland 会话下 `$DISPLAY` 被抹成空，`xfreerdp3` 一起来就 `failed to open display`。
+  Wayland 给 GTK 用，X11 给 FreeRDP 用。
+
+验收判据是 `--self-check`：解释器、GTK typelib、随包资源、配置目录可写、FreeRDP 可达，
+逐项检查并输出 JSON，无显示器也能跑，所以每个包在 CI 里装进目标环境后都拿它当安装检查。
+AppImage 另走 `scripts/verify-appimage.sh` 在裸容器里验——开发机上自检会静默用宿主的库，
+整套 GTK 都没进包时本机自检依然通过（实测过）。
 
 ## 功能
 
@@ -23,36 +164,9 @@
 | RD Gateway | 网关地址、端口、网关凭据，`type:auto` |
 | 证书策略 | `tofu` / `deny` / `ignore`，对应 FreeRDP `/cert:` |
 | 会话诊断 | 实时 FreeRDP 日志面板、一键复制、主动断开 |
+| 检查更新 | 菜单「检查更新」或诊断页的「软件更新」卡片，查 GitHub 最新 Release 并与当前版本比较；有新版本时按本次分发形态（AppImage / Flatpak / deb / rpm / 便携包 / Windows 安装包）推荐对应安装包，并可直接打开发布页。查询在后台线程里跑，失败只给一句原因，绝不阻塞窗口 |
 | 自动重连 | 可选，最多 5 次重试 |
 | 界面语言 | 简体中文与英文，界面文案走 gettext；语言跟着系统 locale，`RDPFLOW_LANG=en` 可单独指定 |
-
-**窗口适配**是一个三态选项，对应 FreeRDP 侧的三种合法组合。它存在的原因就是
-FreeRDP 把「客户端缩放」和「服务端改分辨率」当互斥项，同时下发会报
-`Smart sizing and dynamic resolution are mutually exclusive options` 并拒绝启动——
-用两个布尔存一件三选一的事，等于把一条规则摊成四处判断，所以这里只存一个值：
-
-| 取值 | 下发参数 | 效果 |
-|---|---|---|
-| `client`（默认） | `/smart-sizing:on` | 画面等比缩放到窗口。纯客户端侧，任何服务端都兑现；放大是位图放大，略软 |
-| `server` | `+dynamic-resolution` | 请求服务端跟随窗口改分辨率，画面原生清晰。要服务端接受 DisplayControl 的重设尺寸请求才兑现 |
-| `off` | 都不下发 | 画面 1:1，窗口变化时裁剪或留边 |
-
-出厂默认 `client`。`server` 模式在把分辨率绑在物理显示器上的实现（如
-gnome-remote-desktop）上兑现不了——实测请求 `/size:1392x784`，服务端回的仍是
-`ResetGraphics 1920x1080`，于是窗口一放大，画面就缩在左上角、其余部分是没画过的纯黑。
-需要服务端真正跟随窗口改分辨率的场景（如远程 Windows）才切到 `server`。
-
-配置迁移：
-
-- `version: 1` 里等于旧出厂默认的 `1920x1080` 会改写为 `auto`；手选过的其他分辨率
-  （如 `2560x1440`）保持原样。
-- `version: 2`/`version: 3` 的两个缩放开关按 `(dynamic_resolution, smart_sizing)` 折算成
-  `window_fit`：`(true, false)` → `server`，其余开着的组合 → `client`（客户端缩放一直优先），
-  两项都关 → `off`。
-
-老配置都会回写成 `version: 4`，随后用一条 toast 说明。
-
-密码通过匿名管道以 `/args-from:fd:N` 传给 FreeRDP，不会出现在 `ps` 的进程命令行里。
 
 ## 安装
 
@@ -197,6 +311,19 @@ cd rdpflow
 `RDPFLOW_LANG` 存在的理由：`LANGUAGE` 只覆盖 gettext 自己的查表，管不到 GTK/libadwaita
 的内建按钮文字。想要「系统是中文、界面全英文」时用它。
 
+## 检查更新
+
+机制见「技术原理 → 检查更新」。各运行形态判据与优先推荐的安装包：
+
+| 运行形态 | 判据 | 优先推荐 |
+|---|---|---|
+| AppImage | 环境变量 `APPIMAGE` | `*.AppImage` |
+| Flatpak | 存在 `/.flatpak-info` | `*flatpak*` |
+| Windows 安装包 | 冻结 + `os.name == "nt"` | `*Setup*.exe` |
+| 便携包 | 冻结、非 Windows | `*portable*` / `*.tar.gz` |
+| 系统包 | 装在 site-packages 里 | 按 `/etc/redhat-release` 选 rpm 或 deb |
+| 源码运行 | 其余情况 | 查 `/releases` 列表，取最高版本 |
+
 改文案的流程：
 
 ```bash
@@ -274,23 +401,28 @@ bash build-windows.sh    # Windows exe（只能在 Windows 的 MSYS2 shell 里�
 Python + PyGObject + GTK4 + libadwaita + FreeRDP，用 PyInstaller 打 one-dir，再用
 Inno Setup 封成安装包。
 
-模块划分：
+模块划分（每个模块负责什么、不负责什么写在文件头 docstring 里）：
 
 | 模块 | 职责 |
 |---|---|
 | `rdpflow/runtime.py` | 宿主平台适配：资源目录、配置目录、FreeRDP 可执行名、参数交接通道 |
+| `rdpflow/i18n.py` | 语言探测与 gettext 绑定：locale 标签归一、`_()`、缺译文时回退中文 |
+| `rdpflow/layout.py` | 屏幕尺寸这一件事：主显示器逻辑尺寸 + 缩放因子、窗口与对话框该开多大 |
 | `rdpflow/__main__.py` | 命令行入口：`--version` / `--self-check` / `rdp://` URL → GUI |
-| `rdpflow/models.py` | 领域模型：`Connection`、端点解析、参数校验 |
-| `rdpflow/store.py` | 连接持久化，原子写入 + 0600 权限 + 损坏文件自动备份 |
+| `rdpflow/models.py` | 领域模型：`Connection`、端点解析、画布与缩放计算、参数校验 |
+| `rdpflow/store.py` | 配置文档层：版本迁移、原子写入 + 0600 权限 + 损坏文件自动备份 |
 | `rdpflow/keyring.py` | libsecret 封装：把密码写进桌面密码库；密码库缺失时返回可读原因，由界面降级为「每次手动输入」 |
 | `rdpflow/freerdp.py` | FreeRDP 参数构建、子进程启动与生命周期管理 |
+| `rdpflow/update.py` | 检查更新：版本比较、按分发形态挑资产、三档网络失败；不依赖 GTK |
 | `rdpflow/dialogs.py` | 连接编辑 / 密码 / 快速连接对话框 |
-| `rdpflow/ui.py` | 主窗口与 libadwaita 装配 |
+| `rdpflow/ui.py` | 主窗口与 libadwaita 装配、会话状态与日志面板 |
 
-依赖方向：`ui` → `dialogs` → `models`；`ui` → `freerdp` / `store` / `keyring` → `models`。
-`runtime` 是最底层的叶子模块（只依赖标准库），`freerdp` / `store` / `ui` / `__main__`
-都向它要平台事实，彼此之间不互相问。`models` 与 `runtime` 都不依赖任何上层模块，
-可在无 GUI 环境下单独测试。
+依赖方向：`ui` → `dialogs` → `models`；`ui` → `freerdp` / `store` / `keyring` / `update`
+→ `models`。`runtime` 是最底层的叶子模块（只依赖标准库），`freerdp` / `store` / `ui` /
+`__main__` 都向它要平台事实，彼此之间不互相问；`layout` 与 `i18n` 同样只向下依赖
+`runtime`，因此 `dialogs` 不必反过来 import 窗口模块。`models`、`runtime`、`update`、
+`layout` 都不依赖任何上层模块，可在无 GTK 环境里单独测试——CI 的单测矩阵就故意跑在
+没装 PyGObject 的解释器上。
 
 ## CI 与发布
 
@@ -325,10 +457,10 @@ xvfb-run -a -s "-screen 0 1920x1080x24" \
 发布新版本（全部由 Actions 构建，本机不打任何包）：
 
 ```bash
-# 1. 定版本号：默认只升补丁位（0.3.1 → 0.3.2）。
+# 1. 定版本号：默认只升补丁位（0.3.3 → 0.3.4）。
 #    只有新增功能才动次版本位，0.x 阶段不动主版本位 —— 迭代节奏压小，
 #    用户装完只需看最后一位变了。
-VERSION=0.3.2
+VERSION=0.3.4
 
 # 2. 四处版本号改齐：__version__、rdpflow.spec 的 Version + %changelog、
 #    CHANGELOG.md 的 ## [x.y.z] 小节、metainfo.xml 的 <release>

@@ -7,9 +7,25 @@
   <project_license>GPL-3.0-or-later</project_license>
   <description>
     <p>
-      RDPFlow manages saved Remote Desktop connections for the Linux desktop on top of
-      FreeRDP. Passwords live in the system keyring, display and audio settings are stored
-      per connection, and every session gets a live FreeRDP log.
+      RDPFlow turns the long xfreerdp3 command line into saved connection entries: GTK 4 and
+      libadwaita for the interface, FreeRDP for the protocol itself. It does not implement or
+      link RDP — it stores settings, computes the argument list and supervises a FreeRDP child
+      process, so the whole protocol stack stays on the other side of a process boundary.
+    </p>
+    <p>
+      Credentials never reach disk or the process list. A remembered password is stored in the
+      desktop keyring through libsecret, and on POSIX it is handed to FreeRDP through an
+      anonymous pipe as /args-from:fd:N, so only the descriptor number appears in the command
+      line; Windows uses a 0600 file in a user-private directory that is deleted when the
+      session exits. The log panel masks the password in every captured line.
+    </p>
+    <p>
+      The remote canvas is derived from the real monitor, not from a constant: logical size
+      times the scale factor, minus window chrome, floored at 1024x640 and rounded to even
+      pixels. Remote desktop scaling is passed on as /scale-desktop so a HiDPI host and the
+      remote session render text at the same apparent size. Window fit is a single three-state
+      option because FreeRDP rejects smart sizing and dynamic resolution in the same command
+      line.
     </p>
     <p>Features:</p>
     <ul>
@@ -37,6 +53,13 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="0.3.4" date="2026-11-30">
+      <description>
+        <p>A new check-for-updates action queries the latest GitHub release and compares it with the running version.</p>
+        <p>When a newer release exists, the installer that matches the way RDPFlow was installed is recommended: AppImage, Flatpak, Windows setup, portable tarball, deb or rpm.</p>
+        <p>The query runs on a worker thread with a timeout, so an unreachable network or a failed request reports one actionable line instead of blocking the window.</p>
+      </description>
+    </release>
     <release version="0.3.3" date="2026-11-30">
       <description>
         <p>Microphone input is redirected by default, so the remote session gets a usable audio input device on top of the audio output it already had.</p>

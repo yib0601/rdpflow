@@ -48,6 +48,16 @@ from .models import (
     utc_now,
 )
 from .store import ConnectionStore
+from .update import (
+    PROJECT_URL,
+    Asset,
+    Release,
+    UpdateError,
+    describe_error,
+    describe_result,
+    detect_channel,
+    fetch_latest,
+)
 
 
 ASSET_DIR = runtime.bundle_dir() / "assets"
@@ -133,6 +143,11 @@ class RDPFlowWindow(Adw.ApplicationWindow):
         self.last_error = ""
         self.log_buffer = Gtk.TextBuffer()
         self._output_passwords: set[str] = set()
+        # 检查更新：一次只允许一个在飞，结论缓存下来给诊断页复用。
+        self._update_in_flight = False
+        self.last_release: Release | None = None
+        self.release_dialog: Adw.MessageDialog | None = None
+        self.update_state = _("尚未检查")
         self.freerdp_error = ""
         self.freerdp_executable = _("未找到")
         self.freerdp_version_text = _("不可用")
@@ -172,10 +187,14 @@ class RDPFlowWindow(Adw.ApplicationWindow):
         menu_button.set_tooltip_text(_("菜单"))
         header.pack_end(menu_button)
         menu = Gio.Menu()
+        menu.append(_("检查更新"), "win.check-update")
         menu.append(_("诊断信息"), "win.diagnostics")
         menu.append(_("关于 RDPFlow"), "app.about")
         menu_button.set_menu_model(menu)
 
+        update_action = Gio.SimpleAction.new("check-update", None)
+        update_action.connect("activate", lambda *_: self.check_for_updates())
+        self.add_action(update_action)
         diagnostics_action = Gio.SimpleAction.new("diagnostics", None)
         diagnostics_action.connect("activate", lambda *_: self.show_diagnostics())
         self.add_action(diagnostics_action)
@@ -370,7 +389,30 @@ class RDPFlowWindow(Adw.ApplicationWindow):
         copy_environment.set_halign(Gtk.Align.START)
         copy_environment.connect("clicked", lambda *_: self.copy_text(self.environment_info()))
         environment.append(copy_environment)
+
         page.append(environment)
+
+        update_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        update_card.add_css_class("surface-card")
+        update_title = Gtk.Label(label=_("软件更新"), xalign=0)
+        update_title.add_css_class("section-title")
+        update_card.append(update_title)
+        self.update_label = Gtk.Label(label=self.update_state, xalign=0)
+        self.update_label.set_wrap(True)
+        self.update_label.set_selectable(True)
+        update_card.append(self.update_label)
+        update_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self.update_button = Gtk.Button(label=_("检查更新"))
+        self.update_button.add_css_class("suggested-action")
+        self.update_button.connect("clicked", lambda *_: self.check_for_updates())
+        update_row.append(self.update_button)
+        self.release_button = Gtk.Button(label=_("打开发布页"))
+        self.release_button.add_css_class("flat")
+        self.release_button.set_visible(False)
+        self.release_button.connect("clicked", lambda *_: self.open_release_page())
+        update_row.append(self.release_button)
+        update_card.append(update_row)
+        page.append(update_card)
 
         log_header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
         log_title = Gtk.Label(label=_("最近会话日志"), xalign=0)
@@ -1100,6 +1142,122 @@ class RDPFlowWindow(Adw.ApplicationWindow):
     def show_diagnostics(self) -> None:
         self.refresh_environment()
         self.stack.set_visible_child_name("diagnostics")
+        # 用户点进诊断页就说明想看状态，此时顺手查一次；只自动查一次，
+        # 之后每次进页面都发请求既没必要，也会让离线用户每次都看到红色提示。
+        if self.last_release is None and not self._update_in_flight:
+            self.check_for_updates()
+
+    def check_for_updates(self) -> None:
+        """问一次发布页，结论回主线程再落到界面。
+
+        网络请求必须离开主线程：GitHub 在代理不通时会挂到超时为止，UI 线程陪着等
+        就是整个窗口假死。这里用守护线程 + ``GLib.idle_add`` 把结果搬回主线程，
+        期间按钮置灰防止连点叠出多个请求。
+        """
+        if self._update_in_flight:
+            return
+        self._update_in_flight = True
+        self.update_state = _("正在检查更新…")
+        self._render_update_state()
+        channel = detect_channel()
+        threading.Thread(
+            target=self._query_release,
+            args=(channel,),
+            name="rdpflow-update",
+            daemon=True,
+        ).start()
+
+    def _query_release(self, channel: str) -> None:
+        """子线程体：只算结论，不碰任何控件。"""
+        try:
+            release = fetch_latest(__version__, channel=channel)
+        except UpdateError as error:
+            GLib.idle_add(self.update_failed, describe_error(error))
+            return
+        except Exception as error:  # noqa: BLE001 —— 线程里漏出的异常不该静默消失
+            GLib.idle_add(self.update_failed, str(error))
+            return
+        GLib.idle_add(self.update_finished, release)
+
+    def update_finished(self, release: Release) -> bool:
+        self._update_in_flight = False
+        self.last_release = release
+        asset = release.asset_for()
+        lines = [describe_result(release, detect_channel())]
+        if release.has_update:
+            if asset is not None:
+                lines.append(_("建议下载：{name}").format(name=asset.name))
+            elif release.assets:
+                lines.append(_("发布页上有 {count} 个安装包，请在发布页按自己的发行版挑选。").format(
+                    count=len(release.assets)
+                ))
+        elif release.published_at:
+            lines.append(_("最近一次发布：{tag}（{date}）").format(
+                tag=release.tag, date=release.published_at[:10]
+            ))
+        self.update_state = "\n".join(lines)
+        self._render_update_state()
+        self.append_log(_("检查更新：{result}").format(result=lines[0]))
+        self.show_toast(lines[0])
+        if release.has_update:
+            self.present_release(release, asset)
+        return False
+
+    def update_failed(self, message: str) -> bool:
+        self._update_in_flight = False
+        self.update_state = message
+        self._render_update_state()
+        self.append_log(_("检查更新失败：{message}").format(message=message))
+        self.show_toast(message)
+        return False
+
+    def _render_update_state(self) -> None:
+        """把 ``update_state`` 铺到诊断页那两处控件上（构建期与之后共用）。"""
+        label = getattr(self, "update_label", None)
+        if label is not None:
+            label.set_label(self.update_state)
+        button = getattr(self, "update_button", None)
+        if button is not None:
+            button.set_sensitive(not self._update_in_flight)
+        release_button = getattr(self, "release_button", None)
+        if release_button is not None:
+            release_button.set_visible(self.last_release is not None)
+
+    def present_release(self, release: Release, asset: Asset | None) -> None:
+        """有新版本时给一张确认框：打开发布页，或只关掉。"""
+        body = release.notes.strip() or _("发布页上有这个版本的完整说明。")
+        if asset is not None:
+            body = _("建议下载：{name}\n\n").format(name=asset.name) + body
+        if len(body) > 1200:
+            body = body[:1200] + "…"
+        dialog = Adw.MessageDialog(
+            transient_for=self,
+            heading=_("发现新版本 {version}").format(version=release.version),
+            body=body,
+        )
+        dialog.add_response("later", _("稍后"))
+        dialog.add_response("open", _("打开发布页"))
+        dialog.set_response_appearance("open", Adw.ResponseAppearance.SUGGESTED)
+        dialog.set_default_response("open")
+
+        def respond(_dialog: Adw.MessageDialog, response: str) -> None:
+            if response == "open":
+                self.open_release_page()
+            _dialog.close()
+
+        dialog.connect("response", respond)
+        # 留一个引用：冒烟测试要程序化关掉它，否则截图里会压着一张模态框。
+        self.release_dialog = dialog
+        dialog.present()
+
+    def open_release_page(self) -> None:
+        """用桌面默认浏览器打开发布页；没有图形浏览器时退回复制链接。"""
+        url = (self.last_release.page_url if self.last_release else "") or PROJECT_URL
+        try:
+            Gtk.show_uri(self, url, Gdk.CURRENT_TIME)
+        except GLib.Error as error:
+            self.copy_text(url)
+            self.show_toast(_("无法打开浏览器（{error}），链接已复制").format(error=error.message))
 
     def log_text(self) -> str:
         return self.log_buffer.get_text(self.log_buffer.get_start_iter(), self.log_buffer.get_end_iter(), False)

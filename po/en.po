@@ -804,3 +804,71 @@ msgstr "Window fitting"
 msgid "窗口适配：{fit}"
 msgstr "Window fitting: {fit}"
 
+msgid "发布页上有 {count} 个安装包，请在发布页按自己的发行版挑选。"
+msgstr "The release page has {count} packages; pick the one for your distribution there."
+
+msgid "发布页上有这个版本的完整说明。"
+msgstr "The release page has the full notes for this version."
+
+msgid "发布页上没有可用的 Release，检查更新失败"
+msgstr "No published release is available; the update check failed."
+
+msgid "发布页的数据读不懂：{detail}"
+msgstr "Could not parse the release data: {detail}"
+
+msgid "发布页返回了 {detail}，稍后再试"
+msgstr "The release page returned {detail}; try again later."
+
+msgid "发现新版本 {version}"
+msgstr "Version {version} is available"
+
+msgid "发现新版本 {version}（当前 {current}）"
+msgstr "Version {version} is available (you have {current})"
+
+msgid "尚未检查"
+msgstr "Not checked yet"
+
+msgid "已是最新版本（{version}）"
+msgstr "You are on the latest version ({version})"
+
+msgid "建议下载：{name}"
+msgstr "Recommended download: {name}"
+
+msgid "建议下载：{name}\n\n"
+msgstr "Recommended download: {name}\\n\\n"
+
+msgid "打开发布页"
+msgstr "Open release page"
+
+msgid "无法打开浏览器（{error}），链接已复制"
+msgstr "Could not open a browser ({error}); the link was copied instead."
+
+msgid "最近一次发布：{tag}（{date}）"
+msgstr "Latest release: {tag} ({date})"
+
+msgid "未知原因"
+msgstr "unknown reason"
+
+msgid "未知格式"
+msgstr "unknown format"
+
+msgid "检查更新"
+msgstr "Check for updates"
+
+msgid "检查更新失败：{message}"
+msgstr "Update check failed: {message}"
+
+msgid "检查更新：{result}"
+msgstr "Update check: {result}"
+
+msgid "正在检查更新…"
+msgstr "Checking for updates…"
+
+msgid "稍后"
+msgstr "Later"
+
+msgid "网络不通，检查更新失败：{detail}"
+msgstr "Network unreachable, update check failed: {detail}"
+
+msgid "软件更新"
+msgstr "Software update"

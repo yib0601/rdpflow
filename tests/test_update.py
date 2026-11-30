@@ -1,0 +1,207 @@
+"""检查更新：版本比较、发布页解析、资产挑选、各档失败的降级。
+
+为什么值得单测：这条链路有一半是纯判断（比较语义、资产匹配），另一半是网络
+（GitHub API 的三种失败：连不上、HTTP 错、返回体读不懂）。判断错会让用户被一个
+假「新版本」打扰，或者被推荐一个装不上的包；网络错的文案如果回退成异常栈，
+用户看到的是一段 traceback 而不是「检查更新失败」。这里两部分都钉住。
+"""
+
+import io
+import json
+import unittest
+import urllib.error
+from unittest.mock import patch
+
+from rdpflow import update
+
+
+def release_json(tag="v0.4.0", assets=(), notes="新增检查更新。", page=None):
+    return {
+        "tag_name": tag,
+        "name": f"Release {tag}",
+        "body": notes,
+        "html_url": page or f"https://github.com/yib0601/rdpflow/releases/tag/{tag}",
+        "published_at": "2026-12-01T10:00:00Z",
+        "assets": [
+            {
+                "name": name,
+                "browser_download_url": f"https://example.invalid/{name}",
+                "size": size,
+            }
+            for name, size in assets
+        ],
+    }
+
+
+class FakeResponse:
+    """够用的假响应：read() 给字节，close() 记一笔。"""
+
+    def __init__(self, payload, status=200):
+        self._payload = payload if isinstance(payload, bytes) else json.dumps(payload).encode()
+        self.status = status
+        self.closed = False
+
+    def read(self):
+        return self._payload
+
+    def close(self):
+        self.closed = True
+
+
+class VersionTests(unittest.TestCase):
+    def test_parses_the_numeric_core(self):
+        self.assertEqual(update.parse_version("v0.4.0"), (0, 4, 0))
+        self.assertEqual(update.parse_version("0.4.0-rc1"), (0, 4, 0))
+        self.assertEqual(update.parse_version("nightly"), ())
+
+    def test_newer_compares_numerically_not_lexically(self):
+        self.assertTrue(update.is_newer("v0.4.0", "0.3.3"))
+        self.assertTrue(update.is_newer("v0.10.0", "0.9.9"))
+        self.assertFalse(update.is_newer("v0.3.3", "0.3.3"))
+
+    def test_trailing_zeros_do_not_count_as_newer(self):
+        self.assertFalse(update.is_newer("0.4", "0.4.0"))
+        self.assertFalse(update.is_newer("0.4.0.0", "0.4"))
+
+    def test_unparseable_tags_never_announce_an_update(self):
+        self.assertFalse(update.is_newer("nightly", "0.3.3"))
+        self.assertFalse(update.is_newer("v0.4.0", "unknown"))
+        self.assertFalse(update.is_newer("", "0.3.3"))
+
+
+class AssetSelectionTests(unittest.TestCase):
+    def setUp(self):
+        self.assets = (
+            ("RDPFlow-0.4.0-x86_64.AppImage", 80_000_000),
+            ("RDPFlow-0.4.0-aarch64.AppImage", 78_000_000),
+            ("RDPFlow-0.4.0-x86_64.AppImage.sha256", 120),
+            ("rdpflow-0.4.0-1.noarch.rpm", 400_000),
+            ("rdpflow_0.4.0-1_all.deb", 390_000),
+            ("RDPFlow-Setup-0.4.0-x64.exe", 30_000_000),
+        )
+
+    def _release(self):
+        return update.parse_release(release_json(assets=self.assets), current="0.3.3")
+
+    def test_prefers_the_channel_it_runs_from(self):
+        release = self._release()
+        self.assertEqual(
+            release.asset_for("appimage").name, "RDPFlow-0.4.0-x86_64.AppImage"
+        )
+        self.assertEqual(release.asset_for("deb").name, "rdpflow_0.4.0-1_all.deb")
+        self.assertEqual(release.asset_for("rpm").name, "rdpflow-0.4.0-1.noarch.rpm")
+        self.assertEqual(
+            release.asset_for("windows").name, "RDPFlow-Setup-0.4.0-x64.exe"
+        )
+
+    def test_checksum_files_are_never_recommended(self):
+        release = update.parse_release(
+            release_json(assets=(("RDPFlow-0.4.0-x86_64.AppImage.sha256", 120),)), current="0.3.3"
+        )
+        self.assertIsNone(release.asset_for("appimage"))
+
+    def test_no_matching_asset_falls_back_to_the_page(self):
+        release = update.parse_release(release_json(assets=()), current="0.3.3")
+        self.assertIsNone(release.asset_for("appimage"))
+
+    def test_unrelated_assets_are_not_recommended(self):
+        # 只有 Fedora 的 rpm 和校验和时，AppImage 用户该拿到 None 而不是随便一个包。
+        release = update.parse_release(
+            release_json(assets=(("rdpflow-0.4.0-1.noarch.rpm", 1),)), current="0.3.3"
+        )
+        self.assertIsNone(release.asset_for("flatpak"))
+
+    def test_arm_machine_gets_the_arm_token(self):
+        self.assertIn("aarch64", update.asset_tokens("appimage", "aarch64"))
+        self.assertIn("aarch64", update.asset_tokens("appimage", "arm64"))
+        self.assertIn("x86_64", update.asset_tokens("appimage", "x86_64"))
+
+
+class FetchTests(unittest.TestCase):
+    def test_latest_release_becomes_a_release_object(self):
+        response = FakeResponse(release_json(assets=(("RDPFlow-0.4.0-x86_64.AppImage", 1),)))
+        release = update.fetch_latest("0.3.3", channel="appimage", opener=lambda url, timeout: response)
+        self.assertTrue(release.has_update)
+        self.assertEqual(release.version, "0.4.0")
+        self.assertEqual(release.assets[0].name, "RDPFlow-0.4.0-x86_64.AppImage")
+        self.assertTrue(response.closed)
+
+    def test_same_version_is_not_an_update(self):
+        response = FakeResponse(release_json(tag="v0.3.3"))
+        release = update.fetch_latest("0.3.3", channel="rpm", opener=lambda url, timeout: response)
+        self.assertFalse(release.has_update)
+
+    def test_list_payload_picks_the_highest_tag(self):
+        payload = [release_json(tag="v0.3.2"), release_json(tag="v0.10.0"), release_json(tag="v0.4.0")]
+        release = update.fetch_latest(
+            "0.3.3", channel="source", opener=lambda url, timeout: FakeResponse(payload)
+        )
+        self.assertEqual(release.tag, "v0.10.0")
+
+    def test_404_is_reported_as_a_missing_release(self):
+        def opener(url, timeout):
+            raise urllib.error.HTTPError(url, 404, "Not Found", {}, io.BytesIO(b""))
+
+        with self.assertRaises(update.UpdateError) as caught:
+            update.fetch_latest("0.3.3", channel="rpm", opener=opener)
+        self.assertEqual(caught.exception.kind, update.UpdateError.HTTP)
+        self.assertIn("Release", update.describe_error(caught.exception))
+
+    def test_network_failure_is_reported_as_network(self):
+        def opener(url, timeout):
+            raise urllib.error.URLError("proxy refused")
+
+        with self.assertRaises(update.UpdateError) as caught:
+            update.fetch_latest("0.3.3", channel="rpm", opener=opener)
+        self.assertEqual(caught.exception.kind, update.UpdateError.NETWORK)
+        self.assertIn("网络不通", update.describe_error(caught.exception))
+
+    def test_garbage_payload_is_reported_as_payload(self):
+        with self.assertRaises(update.UpdateError) as caught:
+            update.fetch_latest(
+                "0.3.3", channel="rpm", opener=lambda url, timeout: FakeResponse(b"<html>")
+            )
+        self.assertEqual(caught.exception.kind, update.UpdateError.PAYLOAD)
+
+    def test_release_without_a_tag_is_rejected(self):
+        with self.assertRaises(update.UpdateError):
+            update.fetch_latest(
+                "0.3.3", channel="rpm", opener=lambda url, timeout: FakeResponse({"name": "x"})
+            )
+
+    def test_request_carries_the_headers_github_demands(self):
+        """没有 User-Agent 时 GitHub 直接 403，这里钉住真正发出去的请求。"""
+        captured = {}
+
+        def fake_urlopen(request, timeout=None):
+            captured["request"] = request
+            captured["timeout"] = timeout
+            return FakeResponse(release_json())
+
+        with patch.object(update.urllib.request, "urlopen", fake_urlopen):
+            update.fetch_latest("0.3.3", channel="rpm")
+
+        request = captured["request"]
+        self.assertEqual(request.get_header("User-agent"), update.USER_AGENT)
+        self.assertEqual(request.get_header("Accept"), "application/vnd.github+json")
+        self.assertEqual(captured["timeout"], update.DEFAULT_TIMEOUT)
+        self.assertTrue(request.full_url.endswith("/releases/latest"))
+
+
+class ChannelTests(unittest.TestCase):
+    def test_appimage_env_var_wins(self):
+        with patch.dict(update.os.environ, {"APPIMAGE": "/tmp/RDPFlow.AppImage"}, clear=False):
+            self.assertEqual(update.detect_channel(), "appimage")
+
+    def test_flatpak_marker_file_is_honoured(self):
+        with patch.dict(update.os.environ, {"APPIMAGE": ""}, clear=False):
+            with patch.object(update.os.path, "exists", return_value=True):
+                self.assertEqual(update.detect_channel(), "flatpak")
+
+    def test_query_url_differs_for_source_runs(self):
+        self.assertTrue(update.api_url("source").endswith("?per_page=5"))
+        self.assertTrue(update.api_url("rpm").endswith("/latest"))
+
+
+if __name__ == "__main__":
+    unittest.main()

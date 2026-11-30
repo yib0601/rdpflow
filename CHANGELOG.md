@@ -5,6 +5,30 @@
 
 ## [Unreleased]
 
+## [0.3.4] - 2026-11-30
+
+### Added
+
+- **检查更新**：菜单新增「检查更新」，诊断页新增「软件更新」卡片，两处走同一个
+  `update.fetch_latest()`。向 GitHub Releases 要最新一版，把 tag 与 `__version__`
+  按数字段比较后给出「已是最新」或「发现新版本 0.4.0（当前 0.3.3）」。
+- 有新版本时按本次分发形态挑安装包：AppImage 认 `APPIMAGE` 环境变量、Flatpak 认
+  `/.flatpak-info`、Windows 认冻结 + `nt`、系统包按 `/etc/redhat-release` 分 rpm/deb，
+  源码运行改为查 `/releases` 列表取最高版本。校验和与签名文件不会被当成安装包推荐。
+- 查询在守护线程里跑、结果经 `GLib.idle_add` 回主线程，期间按钮置灰；网络不通 /
+  HTTP 非 200 / 返回体读不懂三档各自给一句可执行的文案，不再是一个 traceback。
+- `rdpflow/update.py` 不依赖 GTK，版本比较、资产挑选、三档失败全部可单测
+  （`tests/test_update.py`，20 条）；`tests/ui_smoke.py` 增加诊断页更新面板的呈现验证。
+
+### Changed
+
+- **README 补「技术原理」一节**：一句话架构（存配置 / 算参数 / 托管子进程，协议栈全在子
+  进程侧）、一次连接的调用路径、凭据的两处堵法（keyring 存、匿名管道传）、画布与
+  `/scale-desktop` 的换算、配置的四版迁移与原子写、检查更新的版本比较与渠道打分、
+  分发形态差异为何只收在 `runtime` 一层。模块表补上 `i18n` / `layout` / `update`。
+- metainfo、deb 与 rpm 的长描述同步改写：从「列出功能」改成说明它不实现协议、凭据怎么
+  交接、画布怎么算——同一段话在三处安装界面里一致。
+
 ## [0.3.3] - 2026-11-30
 
 ### Added
@@ -185,7 +209,9 @@
 - RPM 打包（`build-rpm.sh` + `rdpflow.spec`）。
 - 单元测试与 GTK 冒烟测试。
 
-[Unreleased]: https://github.com/yib0601/rdpflow/compare/v0.3.2...HEAD
+[Unreleased]: https://github.com/yib0601/rdpflow/compare/v0.3.4...HEAD
+[0.3.4]: https://github.com/yib0601/rdpflow/releases/tag/v0.3.4
+[0.3.3]: https://github.com/yib0601/rdpflow/releases/tag/v0.3.3
 [0.3.2]: https://github.com/yib0601/rdpflow/releases/tag/v0.3.2
 [0.3.1]: https://github.com/yib0601/rdpflow/releases/tag/v0.3.1
 [0.3.0]: https://github.com/yib0601/rdpflow/releases/tag/v0.3.0

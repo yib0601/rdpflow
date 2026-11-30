@@ -86,9 +86,11 @@ Section: net
 Priority: optional
 Homepage: https://github.com/yib0601/rdpflow
 Description: Native GTK 4 RDP connection workspace for Linux
- RDPFlow manages saved RDP connections for the Linux desktop on top of
- FreeRDP, offering system keyring integration, display and audio presets,
- resource redirection, RD Gateway support and live session diagnostics.
+ RDPFlow stores RDP connections and hands each session to a FreeRDP child
+ process, so the protocol stack never runs inside the UI: passwords stay in
+ the system keyring and reach FreeRDP through a pipe instead of the command
+ line, display presets are derived from the real monitor, and every session
+ gets a live log with one-click disconnect.
 EOF
 
 cat > "$staging/postinst" <<'EOF'

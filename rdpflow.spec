@@ -4,7 +4,7 @@
 %{!?_metainfodir:%global _metainfodir %{_datadir}/metainfo}
 
 Name:           rdpflow
-Version:        0.3.3
+Version:        0.3.4
 # 构建号由 build-rpm.sh 通过 --define build_release=<n> 传入（RELEASE 环境变量），
 # 未传时回到 1。用自定义宏名而不是 rpm 内建的 release 宏：后者被 --define 时
 # 直接报「宏中存在空内容」，构建中断。
@@ -36,10 +36,12 @@ Requires:       gobject-introspection
 Recommends:     gnome-keyring
 
 %description
-RDPFlow is a native GTK 4 remote desktop workspace for Linux. It provides
-saved connections, system keyring integration, display and audio presets,
-resource redirection, RD Gateway support, session logs, and a FreeRDP
-compatibility mode.
+RDPFlow is a native GTK 4 remote desktop workspace for Linux. It stores RDP
+connections and hands each session to a FreeRDP child process, so the
+protocol stack never runs inside the UI: passwords stay in the system keyring
+and reach FreeRDP through a pipe rather than the command line, display
+presets are derived from the real monitor, and every session gets a live log
+with one-click disconnect.
 
 %prep
 %autosetup -n %{name}-%{version}
@@ -121,6 +123,11 @@ fi
 %{_metainfodir}/io.github.rdpflow.RDPFlow.metainfo.xml
 
 %changelog
+* Mon Nov 30 2026 RDPFlow contributors <yib0601@qq.com> - 0.3.4-1
+- Add a check-for-updates action: query the latest GitHub release and compare it with the running version.
+- Pick the installer that matches the distribution form (AppImage, Flatpak, Windows, portable, deb/rpm) and offer to open the release page.
+- Run the query on a worker thread with a six second timeout, reporting network, HTTP and parse failures as one actionable line each.
+
 * Sat Nov 28 2026 RDPFlow contributors <yib0601@qq.com> - 0.3.2-1
 - Replace the mutually exclusive scaling switches with a single three-state window fit option.
 - Migrate configurations to version 4, dropping the two legacy scaling booleans.

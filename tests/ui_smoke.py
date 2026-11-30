@@ -14,6 +14,7 @@ gi.require_version("Adw", "1")
 gi.require_version("Gsk", "4.0")
 from gi.repository import Adw, GLib, Gsk, Gtk
 
+from rdpflow import update
 from rdpflow.models import Connection
 from rdpflow.ui import RDPFlowApplication, RDPFlowWindow
 
@@ -71,6 +72,7 @@ class SmokeApplication(RDPFlowApplication):
         GLib.timeout_add(2500, self.capture, "detail")
         GLib.timeout_add(2600, self.return_home)
         GLib.timeout_add(2800, self.window.show_diagnostics)
+        GLib.timeout_add(2950, self.exercise_update_panel)
         GLib.timeout_add(3200, self.capture, "diagnostics")
         GLib.timeout_add(3600, self.quit)
 
@@ -114,6 +116,43 @@ class SmokeApplication(RDPFlowApplication):
             False,
         )
         self.window.log_buffer.set_text("")
+        return False
+
+    def exercise_update_panel(self):
+        """检查更新的三种结论都要能落到诊断页，且不会被真正发出去的请求拖住。
+
+        这里直接喂 ``update_finished`` / ``update_failed``：走真实网络会让冒烟
+        依赖 GitHub 是否可达，而这条用例要验的是「结论怎么呈现」。
+        """
+
+        def with_release():
+            self.window.update_finished(
+                update.Release(
+                    tag="v99.0.0",
+                    name="99.0.0",
+                    notes="冒烟用假发布。",
+                    page_url="https://example.invalid/release",
+                    published_at="2026-12-01T00:00:00Z",
+                    assets=(update.Asset("RDPFlow-99.0.0-x86_64.AppImage", "https://example.invalid/a", 1),),
+                    current="0.3.3",
+                )
+            )
+            self.update_dialog = self.window.release_dialog
+            assert "99.0.0" in self.window.update_label.get_label()
+            assert self.window.release_button.get_visible()
+            self.close_dialog("update")
+
+        def with_error():
+            error = update.UpdateError(update.UpdateError.NETWORK, "smoke")
+            self.window.update_failed(update.describe_error(error))
+            assert "网络不通" in self.window.update_label.get_label()
+
+        with_release()
+        with_error()
+        # 收尾回到「已是最新」，避免截图里留一句假报错。
+        self.window.update_finished(
+            update.Release(tag="v0.3.3", name="0.3.3", published_at="2026-11-30T00:00:00Z", current="0.3.3")
+        )
         return False
 
     def close_dialog(self, name):
