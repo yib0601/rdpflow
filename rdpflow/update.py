@@ -38,6 +38,25 @@ _VERSION_RE = re.compile(r"(\d+(?:\.\d+)*)")
 # 校验和/签名/说明文件不该被当成安装包推荐给用户。
 SKIP_SUFFIXES = (".sha256", ".sha512", ".asc", ".sig", ".txt")
 
+# 各架构在资产名里可能出现的样子。发布页上同一渠道按架构分文件，推荐错架构
+# 等于让用户下载一个装不上的包，所以这里既要认得出自己的，也要认得出别人的。
+# 同一条发布线上并存多种形态，光靠正向 token 会串台：Linux 便携版会挑到 Windows 的
+# portable.zip，源码运行会挑到某个 exe。这里按渠道排除明显不属于它的资产。
+_CHANNEL_EXCLUDES = {
+    "portable": ("windows", ".zip", ".exe"),
+    "source": ("windows", ".exe", ".zip", "appimage", "flatpak", ".deb", ".rpm"),
+    "appimage": ("windows", ".deb", ".rpm", ".flatpak"),
+    "flatpak": ("windows", ".deb", ".rpm", "appimage"),
+    "deb": ("windows", "appimage", "flatpak", ".rpm"),
+    "rpm": ("windows", "appimage", "flatpak", ".deb"),
+    "windows": ("appimage", "flatpak", ".deb", ".rpm", "linux-"),
+}
+
+ARCH_TOKENS = {
+    "x86_64": ("x86_64", "amd64", "x64"),
+    "aarch64": ("aarch64", "arm64"),
+}
+
 
 class UpdateError(RuntimeError):
     """这一次检查没能得到结论。``kind`` 让界面决定说的是哪句话。"""
@@ -119,29 +138,49 @@ class Release:
     def asset_for(self, channel: str | None = None, machine: str | None = None) -> Asset | None:
         """挑最贴合本次进程的那一个下载资产。
 
-        先按分发形态（``channel``）分组、再按架构（``machine``）过滤，同组里后缀越
-        「精确」越靠前：已知渠道时优先精确后缀，未知渠道（源码运行）时优先 x86_64 通用包。
-        一个都匹配不上就返回 None —— 界面改为只给发布页链接，让用户自己挑，
-        而不是把一个 arm64 的包装到 x86_64 上。
+        先按架构剔除异架构的包（一个 aarch64 的 AppImage 装不到 x86_64 上），
+        再按分发形态打分，同分时优先架构写明的那个，最后才比文件名长短。
+        一个都匹配不上就返回 None —— 界面改为只给发布页链接，让用户自己挑。
         """
         if not self.assets:
             return None
-        # 渠道 token 逐个独立计分；架构不参与取舍 —— 发布页上同一渠道的
-        # x86_64 与 aarch64 资产是按架构分文件的两个包，本来就要让用户看见
-        # 文件名再决定，错配一个同名但异架构的包比多给一个链接更糟。
-        wanted = [token for token in asset_tokens(channel) if token]
-        scored: list[tuple[int, Asset]] = []
+        own_arch = detect_arch(machine)
+        excluded = _CHANNEL_EXCLUDES.get((channel or detect_channel()).lower(), ())
+        wanted = [token for token in asset_tokens(channel, own_arch) if token]
+        scored: list[tuple[int, int, int, Asset]] = []
         for asset in self.assets:
             lowered = asset.name.lower()
             if lowered.endswith(SKIP_SUFFIXES):
                 continue
+            if any(token in lowered for token in excluded):
+                continue
+            arch = _asset_arch(lowered)
+            if arch is not None and arch != own_arch:
+                continue
             score = sum(10 - index for index, token in enumerate(wanted) if token in lowered)
-            if score:
-                scored.append((score, asset))
+            if not score:
+                continue
+            # 架构写明的资产排在 noarch / _all 前面：同一渠道下前者才是本机真装得上的。
+            scored.append((score, 0 if arch == own_arch else 1, len(asset.name), asset))
         if not scored:
             return None
-        scored.sort(key=lambda pair: (-pair[0], len(pair[1].name)))
-        return scored[0][1]
+        scored.sort(key=lambda item: (-item[0], item[1], item[2]))
+        return scored[0][3]
+
+
+def detect_arch(machine: str | None = None) -> str:
+    """把 ``platform.machine()`` 收敛成发布页上用的两个架构名。"""
+    machine = (machine or platform.machine() or "").lower()
+    return "aarch64" if machine.startswith(("arm", "aarch")) else "x86_64"
+
+
+def _asset_arch(name: str) -> str | None:
+    """资产名里写明的架构；``noarch`` / ``_all`` 这类通用包返回 None。"""
+    lowered = name.lower()
+    for arch, tokens in ARCH_TOKENS.items():
+        if any(token in lowered for token in tokens):
+            return arch
+    return None
 
 
 def asset_tokens(channel: str | None = None, machine: str | None = None) -> tuple[str, ...]:
@@ -151,19 +190,22 @@ def asset_tokens(channel: str | None = None, machine: str | None = None) -> tupl
     ``rdpflow_<ver>-1_all.deb``、``RDPFlow-Setup-<ver>-x64.exe`` 等）。
     """
     channel = (channel or detect_channel()).lower()
-    machine = (machine or platform.machine() or "").lower()
-    arch = "aarch64" if machine.startswith(("arm", "aarch")) else "x86_64"
+    arch = detect_arch(machine)
     by_channel = {
         "appimage": ("appimage",),
         "flatpak": ("flatpak",),
         "deb": ("deb",),
         "rpm": ("rpm",),
-        "portable": ("portable", "tar.gz"),
+        # 便携包有两套：Linux 是 -linux-<arch>.tar.gz，Windows 是 -windows-<arch>-portable.zip。
+        # 只看 "portable" 会把 Windows 的 zip 推荐给 Linux 便携版用户。
+        "portable": ("linux-", "tar.gz"),
         "windows": ("setup", "windows", ".exe"),
+        # 源码运行装不了 AppImage / exe，只有 wheel 是照着跑的。
         "wheel": ("whl",),
+        "source": ("whl",),
     }
     tokens = list(by_channel.get(channel, ()))
-    # 架构与通用包只作补充：名字里没有渠道关键词时靠它们兜底（例如源码运行）。
+    # 架构与通用包只作补充：名字里没有渠道关键词时靠它们兜底。
     tokens.extend((arch, "all"))
     return tuple(token for token in tokens if token)
 

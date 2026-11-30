@@ -56,7 +56,7 @@
     <release version="0.3.4" date="2026-11-30">
       <description>
         <p>A new check-for-updates action queries the latest GitHub release and compares it with the running version.</p>
-        <p>When a newer release exists, the installer that matches the way RDPFlow was installed is recommended: AppImage, Flatpak, Windows setup, portable tarball, deb or rpm.</p>
+        <p>When a newer release exists, the installer that matches the way RDPFlow was installed is recommended: AppImage, Flatpak, Windows setup, portable tarball, deb or rpm, for the architecture the program is actually running on.</p>
         <p>The query runs on a worker thread with a timeout, so an unreachable network or a failed request reports one actionable line instead of blocking the window.</p>
       </description>
     </release>

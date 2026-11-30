@@ -15,10 +15,14 @@
 - 有新版本时按本次分发形态挑安装包：AppImage 认 `APPIMAGE` 环境变量、Flatpak 认
   `/.flatpak-info`、Windows 认冻结 + `nt`、系统包按 `/etc/redhat-release` 分 rpm/deb，
   源码运行改为查 `/releases` 列表取最高版本。校验和与签名文件不会被当成安装包推荐。
+- 挑包先剔异架构再比渠道：`aarch64` 的用户不会被推荐 `x86_64` 的 AppImage，
+  `noarch` / `_all` 这类通用包仍然两种架构都匹配。Linux 便携版拿 `-linux-<arch>.tar.gz`
+  而不是 Windows 的 `-portable.zip`，源码运行拿 wheel 而不是某个 exe。
 - 查询在守护线程里跑、结果经 `GLib.idle_add` 回主线程，期间按钮置灰；网络不通 /
   HTTP 非 200 / 返回体读不懂三档各自给一句可执行的文案，不再是一个 traceback。
 - `rdpflow/update.py` 不依赖 GTK，版本比较、资产挑选、三档失败全部可单测
-  （`tests/test_update.py`，20 条）；`tests/ui_smoke.py` 增加诊断页更新面板的呈现验证。
+  （`tests/test_update.py`，25 条，架构与渠道互斥都在里面）；`tests/ui_smoke.py`
+  增加诊断页更新面板的呈现验证。
 
 ### Changed
 

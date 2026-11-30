@@ -84,32 +84,91 @@ class AssetSelectionTests(unittest.TestCase):
         return update.parse_release(release_json(assets=self.assets), current="0.3.3")
 
     def test_prefers_the_channel_it_runs_from(self):
+        # 架构显式传进来：默认值取的是本机 platform.machine()，CI 的 arm64
+        # 容器里跑同一条用例会挑到 aarch64 的包，那属于环境差异而不是回归。
         release = self._release()
         self.assertEqual(
-            release.asset_for("appimage").name, "RDPFlow-0.4.0-x86_64.AppImage"
+            release.asset_for("appimage", "x86_64").name,
+            "RDPFlow-0.4.0-x86_64.AppImage",
         )
-        self.assertEqual(release.asset_for("deb").name, "rdpflow_0.4.0-1_all.deb")
-        self.assertEqual(release.asset_for("rpm").name, "rdpflow-0.4.0-1.noarch.rpm")
+        self.assertEqual(release.asset_for("deb", "x86_64").name, "rdpflow_0.4.0-1_all.deb")
+        self.assertEqual(release.asset_for("rpm", "x86_64").name, "rdpflow-0.4.0-1.noarch.rpm")
         self.assertEqual(
-            release.asset_for("windows").name, "RDPFlow-Setup-0.4.0-x64.exe"
+            release.asset_for("windows", "x86_64").name, "RDPFlow-Setup-0.4.0-x64.exe"
         )
+
+    def test_arm_machine_gets_the_arm_asset(self):
+        release = self._release()
+        self.assertEqual(
+            release.asset_for("appimage", "aarch64").name,
+            "RDPFlow-0.4.0-aarch64.AppImage",
+        )
+
+    def test_foreign_architecture_asset_is_never_recommended(self):
+        # 发布页只有 arm 包时，x86_64 的用户该拿到 None（去发布页自己挑），
+        # 而不是一个装不上的 aarch64 包。
+        release = update.parse_release(
+            release_json(assets=(("RDPFlow-0.4.0-aarch64.AppImage", 1),)), current="0.3.3"
+        )
+        self.assertIsNone(release.asset_for("appimage", "x86_64"))
+
+    def test_portable_never_gets_the_windows_zip(self):
+        # Linux 便携包是 -linux-<arch>.tar.gz，Windows 便携版是 -windows-<arch>-portable.zip；
+        # 只看 "portable" 这个词会把 Windows 的 zip 推荐给 Linux 用户。
+        release = update.parse_release(
+            release_json(
+                assets=(
+                    ("rdpflow-0.4.0-windows-x86_64-portable.zip", 1),
+                    ("rdpflow-0.4.0-linux-x86_64.tar.gz", 2),
+                )
+            ),
+            current="0.3.4",
+        )
+        self.assertEqual(
+            release.asset_for("portable", "x86_64").name,
+            "rdpflow-0.4.0-linux-x86_64.tar.gz",
+        )
+
+    def test_source_run_is_offered_the_wheel(self):
+        # 源码运行装不了 AppImage / exe，照着跑的那份是 wheel。
+        release = update.parse_release(
+            release_json(
+                assets=(
+                    ("rdpflow-0.4.0-windows-x86_64.exe", 1),
+                    ("io.github.rdpflow.RDPFlow-0.4.0-x86_64.AppImage", 2),
+                    ("rdpflow-0.4.0-py3-none-any.whl", 3),
+                )
+            ),
+            current="0.3.4",
+        )
+        self.assertEqual(
+            release.asset_for("source", "x86_64").name, "rdpflow-0.4.0-py3-none-any.whl"
+        )
+
+    def test_noarch_packages_still_match_every_architecture(self):
+        release = self._release()
+        for machine in ("x86_64", "aarch64"):
+            with self.subTest(machine=machine):
+                self.assertEqual(
+                    release.asset_for("rpm", machine).name, "rdpflow-0.4.0-1.noarch.rpm"
+                )
 
     def test_checksum_files_are_never_recommended(self):
         release = update.parse_release(
             release_json(assets=(("RDPFlow-0.4.0-x86_64.AppImage.sha256", 120),)), current="0.3.3"
         )
-        self.assertIsNone(release.asset_for("appimage"))
+        self.assertIsNone(release.asset_for("appimage", "x86_64"))
 
     def test_no_matching_asset_falls_back_to_the_page(self):
         release = update.parse_release(release_json(assets=()), current="0.3.3")
-        self.assertIsNone(release.asset_for("appimage"))
+        self.assertIsNone(release.asset_for("appimage", "x86_64"))
 
     def test_unrelated_assets_are_not_recommended(self):
         # 只有 Fedora 的 rpm 和校验和时，AppImage 用户该拿到 None 而不是随便一个包。
         release = update.parse_release(
             release_json(assets=(("rdpflow-0.4.0-1.noarch.rpm", 1),)), current="0.3.3"
         )
-        self.assertIsNone(release.asset_for("flatpak"))
+        self.assertIsNone(release.asset_for("flatpak", "x86_64"))
 
     def test_arm_machine_gets_the_arm_token(self):
         self.assertIn("aarch64", update.asset_tokens("appimage", "aarch64"))

@@ -121,9 +121,11 @@ GitHub API 在没有 `User-Agent` 时直接回 403，所以请求头固定带项
 - **版本比较不靠字符串**：`parse_version()` 抽出第一段连续数字成元组，长度不同补 0，
   于是 `0.10.0 > 0.9.9`、`0.4` 与 `0.4.0` 算同一版；读不出数字的 tag 一律判「不是新版本」，
   不拿一个看不懂的标签弹窗打扰用户。
-- **挑包按渠道 token 打分**，渠道判据全部取自运行时既有事实：`APPIMAGE` 环境变量、
-  `/.flatpak-info` 标记文件、冻结 + `os.name == "nt"`、`/etc/redhat-release`。校验和与签名
-  文件不参与推荐；同渠道有多个包时把文件名一并显示，由用户按架构自己挑。
+- **先剔异架构，再按渠道 token 打分**，渠道判据全部取自运行时既有事实：`APPIMAGE` 环境
+  变量、`/.flatpak-info` 标记文件、冻结 + `os.name == "nt"`、`/etc/redhat-release`。资产名里
+  写着 `aarch64` / `arm64` 或 `x86_64` / `amd64` 的按架构互斥，`noarch` / `_all` / `py3-none-any`
+  这类通用包两种架构都匹配。渠道之间也互相排除：Linux 便携版只认 `-linux-<arch>.tar.gz`
+  （不认 Windows 的 `-portable.zip`），源码运行只认 wheel。校验和与签名文件不参与推荐。
 - **线程模型**：查询在守护线程里跑，结果经 `GLib.idle_add` 回主线程，期间按钮置灰；
   网络不通、HTTP 非 200、返回体读不懂三档各给一句可执行文案。
 
@@ -319,10 +321,13 @@ cd rdpflow
 |---|---|---|
 | AppImage | 环境变量 `APPIMAGE` | `*.AppImage` |
 | Flatpak | 存在 `/.flatpak-info` | `*flatpak*` |
-| Windows 安装包 | 冻结 + `os.name == "nt"` | `*Setup*.exe` |
-| 便携包 | 冻结、非 Windows | `*portable*` / `*.tar.gz` |
+| Windows 安装包 | 冻结 + `os.name == "nt"` | `rdpflow-<ver>-windows-<arch>.exe` |
+| 便携包 | 冻结、非 Windows | `rdpflow-<ver>-linux-<arch>.tar.gz` |
 | 系统包 | 装在 site-packages 里 | 按 `/etc/redhat-release` 选 rpm 或 deb |
-| 源码运行 | 其余情况 | 查 `/releases` 列表，取最高版本 |
+| 源码运行 | 其余情况 | `*.whl`；版本取自 `/releases` 列表里最高的那条 |
+
+上表每一行都再过一道架构过滤：`aarch64` 的进程不会被推荐 `x86_64` 的包，
+一个匹配不上的异架构资产不如不给，让用户去发布页自己挑。
 
 改文案的流程：
 
