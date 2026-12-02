@@ -61,6 +61,7 @@ from .update import (
     describe_result,
     detect_channel,
     fetch_latest,
+    summarize_notes,
 )
 
 
@@ -1307,17 +1308,38 @@ class RDPFlowWindow(Adw.ApplicationWindow):
             release_button.set_visible(self.last_release is not None)
 
     def present_release(self, release: Release, asset: Asset | None) -> None:
-        """有新版本时给一张确认框：打开发布页，或只关掉。"""
-        body = release.notes.strip() or _("发布页上有这个版本的完整说明。")
+        """有新版本时给一张确认框：打开发布页，或只关掉。
+
+        正文只放三行以内的结论：当前版本、建议下载的包、本次要点。发布说明原文
+        常常整篇是各形态的安装命令，一屏 `flatpak install ...` 塞进模态框既读不完
+        也读不懂 —— 完整说明留在发布页，这里只负责让人决定「现在要不要去」。
+        """
+        lines = [_("当前版本 {version}").format(version=release.current or __version__)]
         if asset is not None:
-            body = _("建议下载：{name}\n\n").format(name=asset.name) + body
-        if len(body) > 1200:
-            body = body[:1200] + "…"
+            lines.append(_("建议下载：{name}").format(name=asset.name))
+        summary = summarize_notes(release.notes)
+        if not asset and not summary:
+            lines.append(_("发布页上有完整说明与各形态安装包。"))
+        body = "\n".join(lines)
         dialog = Adw.MessageDialog(
             transient_for=self,
             heading=_("发现新版本 {version}").format(version=release.version),
             body=body,
         )
+        # 冒烟测试要能核对「弹窗没被发布说明原文撑爆」，而 Adw.MessageDialog 的
+        # get_body() 在 libadwaita 1.6 起弃用，这里留一份给测试读。
+        self.release_body = body
+        self.release_summary = summary
+        if summary:
+            # 正文是居中排版的，几行要点放进去会读成一段散文；extra_child 里左对齐、
+            # 一条一行，弹窗高度只比两行正文多出一条列表。
+            items = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+            caption = Gtk.Label(label=_("本次更新"), xalign=0)
+            caption.add_css_class("dim-label")
+            items.append(caption)
+            for line in summary.splitlines():
+                items.append(Gtk.Label(label=f"• {line}", xalign=0, wrap=True))
+            dialog.set_extra_child(items)
         dialog.add_response("later", _("稍后"))
         dialog.add_response("open", _("打开发布页"))
         dialog.set_response_appearance("open", Adw.ResponseAppearance.SUGGESTED)

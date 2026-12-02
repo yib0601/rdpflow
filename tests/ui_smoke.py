@@ -140,6 +140,14 @@ class SmokeApplication(RDPFlowApplication):
             self.update_dialog = self.window.release_dialog
             assert "99.0.0" in self.window.update_label.get_label()
             assert self.window.release_button.get_visible()
+            # 弹窗是模态框，没有滚动条：Markdown 原文塞进去会顶满一屏。正文只留
+            # 版本与建议下载，要点走 extra_child 的列表。
+            body = self.window.release_body
+            assert len(body) < 400, len(body)
+            assert "```" not in body
+            assert body.startswith("当前版本")
+            summary = self.window.release_summary.splitlines()
+            assert 0 < len(summary) <= 3, summary
             self.close_dialog("update")
 
         def with_error():

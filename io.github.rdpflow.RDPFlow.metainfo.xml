@@ -53,6 +53,13 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="0.3.6" date="2026-12-02">
+      <description>
+        <p>The update dialog now shows only the conclusion: the running version, the recommended download and up to three points about what changed. The full release notes stay on the release page instead of filling the modal with install commands.</p>
+        <p>A first connection to Windows no longer sticks on the logon screen. FreeRDP is given five seconds to exit instead of being killed, and session processes left behind by an earlier connection are reaped before a new one starts.</p>
+        <p>A "Reconnect" action in the session diagnostics disconnects, waits for the old process to leave and connects again in one step.</p>
+      </description>
+    </release>
     <release version="0.3.5" date="2026-12-02">
       <description>
         <p>A session bar is drawn while the remote desktop fills the screen: a 460x60 strip at the top with the connection name, a leave-fullscreen button and a disconnect button, large enough to hit on a 1440p or 4K display.</p>

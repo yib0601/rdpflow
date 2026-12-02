@@ -166,7 +166,7 @@ AppImage 另走 `scripts/verify-appimage.sh` 在裸容器里验——开发机�
 | RD Gateway | 网关地址、端口、网关凭据，`type:auto` |
 | 证书策略 | `tofu` / `deny` / `ignore`，对应 FreeRDP `/cert:` |
 | 会话诊断 | 实时 FreeRDP 日志面板、一键复制、主动断开 |
-| 检查更新 | 菜单「检查更新」或诊断页的「软件更新」卡片，查 GitHub 最新 Release 并与当前版本比较；有新版本时按本次分发形态（AppImage / Flatpak / deb / rpm / 便携包 / Windows 安装包）推荐对应安装包，并可直接打开发布页。查询在后台线程里跑，失败只给一句原因，绝不阻塞窗口 |
+| 检查更新 | 菜单「检查更新」或诊断页的「软件更新」卡片，查 GitHub 最新 Release 并与当前版本比较；有新版本时按本次分发形态（AppImage / Flatpak / deb / rpm / 便携包 / Windows 安装包）推荐对应安装包，并可直接打开发布页。弹窗只给结论（当前版本、建议下载、至多三条更新要点），发布说明原文留在发布页。查询在后台线程里跑，失败只给一句原因，绝不阻塞窗口 |
 | 自动重连 | 可选，最多 5 次重试 |
 | 界面语言 | 简体中文与英文，界面文案走 gettext；语言跟着系统 locale，`RDPFLOW_LANG=en` 可单独指定 |
 

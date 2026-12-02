@@ -3,7 +3,17 @@
 本文件格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
-## [Unreleased]
+## [0.3.6] - 2026-12-02
+
+### Changed
+
+- **「检查更新」弹窗只给结论，不再塞发布说明原文**。之前把 GitHub Release 的
+  Markdown 正文整段塞进模态框（截到 1200 字符），而发布说明常常整篇是各形态的
+  安装命令——弹窗一屏 `flatpak install ...`，既读不完也读不出"这版改了什么"。
+  现在正文只有当前版本与建议下载的包，更新要点走 `update.summarize_notes()`：
+  只取列表项（代码块、小标题、纯粗体分节行都丢掉），合并 Markdown 折行，每条
+  按字数在标点处截断、不切断英文标识符；整篇全是安装步骤时宁可空着，也不把
+  `**Flatpak (x86_64)**` 当要点。完整说明留在发布页。
 
 ### Fixed
 
@@ -255,7 +265,9 @@
 - RPM 打包（`build-rpm.sh` + `rdpflow.spec`）。
 - 单元测试与 GTK 冒烟测试。
 
-[Unreleased]: https://github.com/yib0601/rdpflow/compare/v0.3.4...HEAD
+[Unreleased]: https://github.com/yib0601/rdpflow/compare/v0.3.6...HEAD
+[0.3.6]: https://github.com/yib0601/rdpflow/releases/tag/v0.3.6
+[0.3.5]: https://github.com/yib0601/rdpflow/releases/tag/v0.3.5
 [0.3.4]: https://github.com/yib0601/rdpflow/releases/tag/v0.3.4
 [0.3.3]: https://github.com/yib0601/rdpflow/releases/tag/v0.3.3
 [0.3.2]: https://github.com/yib0601/rdpflow/releases/tag/v0.3.2

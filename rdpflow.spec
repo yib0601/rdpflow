@@ -4,7 +4,7 @@
 %{!?_metainfodir:%global _metainfodir %{_datadir}/metainfo}
 
 Name:           rdpflow
-Version:        0.3.5
+Version:        0.3.6
 # 构建号由 build-rpm.sh 通过 --define build_release=<n> 传入（RELEASE 环境变量），
 # 未传时回到 1。用自定义宏名而不是 rpm 内建的 release 宏：后者被 --define 时
 # 直接报「宏中存在空内容」，构建中断。
@@ -123,6 +123,11 @@ fi
 %{_metainfodir}/io.github.rdpflow.RDPFlow.metainfo.xml
 
 %changelog
+* Wed Dec 02 2026 RDPFlow contributors <yib0601@qq.com> - 0.3.6-1
+- Show only the conclusion in the update dialog: current version, recommended download and up to three points, with the full notes left on the release page.
+- Stop a first connect from sticking on the Windows logon screen by giving FreeRDP five seconds to exit and reaping stale session processes before connecting.
+- Add a "Reconnect" action to the session diagnostics that disconnects, waits for the old process to leave and connects again.
+
 * Wed Dec 02 2026 RDPFlow contributors <yib0601@qq.com> - 0.3.5-1
 - Draw a 460x60 session bar while the session fills the screen, replacing FreeRDP's fixed 26px floatbar.
 - Place the bar as an override-redirect X11 window so it stays above a fullscreen session, and drop the wmctrl dependency in favour of libX11.

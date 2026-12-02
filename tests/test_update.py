@@ -262,5 +262,50 @@ class ChannelTests(unittest.TestCase):
         self.assertTrue(update.api_url("rpm").endswith("/latest"))
 
 
+class NoteSummaryTests(unittest.TestCase):
+    """弹窗位置只有几行：摘要必须短、必须是「改了什么」，且不能把安装命令带出来。"""
+
+    def test_list_items_become_the_summary(self):
+        notes = (
+            "## 更新内容\n\n"
+            "- **全屏会话控制条**，铺满屏幕时也能退出全屏\n"
+            "- 修复 `RDPFLOW_SESSION` 残留进程\n\n"
+            "## 安装\n\n```bash\nflatpak install ./RDPFlow.flatpak\n```\n"
+        )
+        summary = update.summarize_notes(notes)
+        self.assertEqual(
+            summary,
+            "全屏会话控制条，铺满屏幕时也能退出全屏\n修复 RDPFLOW_SESSION 残留进程",
+        )
+
+    def test_install_guides_alone_yield_nothing(self):
+        """整篇都是安装步骤时宁可空着，也不要把 `**Flatpak (x86_64)**` 当成要点。"""
+        notes = (
+            "**Flatpak (x86_64 / aarch64)**\n\n```bash\nflatpak install --user ./x.flatpak\n```\n\n"
+            "**AppImage**\n\n```bash\nchmod +x ./x.AppImage\n```\n"
+        )
+        self.assertEqual(update.summarize_notes(notes), "")
+
+    def test_prose_only_release_falls_back_to_its_paragraphs(self):
+        self.assertEqual(
+            update.summarize_notes("这一版只修了一个崩溃。\n\n顺手调了图标。"),
+            "这一版只修了一个崩溃。\n顺手调了图标。",
+        )
+
+    def test_summary_is_capped_and_deduplicated(self):
+        notes = "- " + "很长的一条" * 40 + "\n- 重复项\n- 重复项\n- 第三条\n- 第四条"
+        summary = update.summarize_notes(notes, limit=3, width=20)
+        lines = summary.splitlines()
+        self.assertEqual(len(lines), 3)
+        self.assertTrue(all(len(line) <= 20 for line in lines), lines)
+        self.assertEqual(lines[1], "重复项")
+
+    def test_markdown_link_keeps_its_text_and_drops_the_url(self):
+        self.assertEqual(
+            update.summarize_notes("- 见 [安装说明](https://example.invalid/x)"),
+            "见 安装说明",
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

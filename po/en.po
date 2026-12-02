@@ -827,9 +827,6 @@ msgstr "Window fitting: {fit}"
 msgid "发布页上有 {count} 个安装包，请在发布页按自己的发行版挑选。"
 msgstr "The release page has {count} packages; pick the one for your distribution there."
 
-msgid "发布页上有这个版本的完整说明。"
-msgstr "The release page has the full notes for this version."
-
 msgid "发布页上没有可用的 Release，检查更新失败"
 msgstr "No published release is available; the update check failed."
 
@@ -853,9 +850,6 @@ msgstr "You are on the latest version ({version})"
 
 msgid "建议下载：{name}"
 msgstr "Recommended download: {name}"
-
-msgid "建议下载：{name}\n\n"
-msgstr "Recommended download: {name}\\n\\n"
 
 msgid "打开发布页"
 msgstr "Open release page"
@@ -898,3 +892,16 @@ msgstr "Disconnect"
 
 msgid "退出全屏"
 msgstr "Leave fullscreen"
+
+#: rdpflow/ui.py:1317
+msgid "当前版本 {version}"
+msgstr "Current version {version}"
+
+#: rdpflow/ui.py:1337
+msgid "本次更新"
+msgstr "In this update"
+
+#: rdpflow/ui.py:1322
+msgid "发布页上有完整说明与各形态安装包。"
+msgstr "The release page has the full notes and every install format."
+

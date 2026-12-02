@@ -57,6 +57,17 @@ ARCH_TOKENS = {
     "aarch64": ("aarch64", "arm64"),
 }
 
+# 发布说明是 Markdown，而且常常整篇都是安装步骤（代码块 + 各形态小标题）。弹窗只有
+# 几行位置，把原文塞进去等于让用户读一屏 `flatpak install ...`。摘要只取列表项：
+# 代码块、标题、纯粗体小标题（`**Flatpak (x86_64)**`）都不是「这次改了什么」。
+_FENCE_RE = re.compile(r"^\s*(?:```|~~~)")
+_HEADING_RE = re.compile(r"^\s{0,3}#{1,6}\s+")
+_BULLET_RE = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+(.*)$")
+_IMAGE_RE = re.compile(r"!\[[^\]]*\]\([^)]*\)")
+_LINK_RE = re.compile(r"\[([^\]]*)\]\([^)]*\)")
+_BOLD_LINE_RE = re.compile(r"^\s*(?:\*\*|__)(.+?)(?:\*\*|__)\s*$")
+_HTML_COMMENT_RE = re.compile(r"<!--.*?-->", re.S)
+
 
 class UpdateError(RuntimeError):
     """这一次检查没能得到结论。``kind`` 让界面决定说的是哪句话。"""
@@ -344,3 +355,98 @@ def describe_result(release: Release, channel: str | None = None) -> str:
     return _("发现新版本 {version}（当前 {current}）").format(
         version=release.version, current=release.current
     )
+
+
+def _plain(text: str) -> str:
+    """抹掉行内 Markdown 记号，只留读得出来的字。"""
+    text = _IMAGE_RE.sub("", text)
+    text = _LINK_RE.sub(r"\1", text)
+    text = re.sub(r"\*\*|__|~~|`+", "", text)
+    # 余下的单星号是斜体或列表符号的残渣，成对出现时也能剥干净。
+    text = re.sub(r"(^|\s)\*+", r"\1", text)
+    text = re.sub(r"\*+(\s|$)", r"\1", text)
+    return " ".join(text.split())
+
+
+def _join_wrapped(head: str, tail: str) -> str:
+    """把 Markdown 列表项的折行接回去：中文之间不加空格，西文之间加。"""
+    if not head or not tail:
+        return head or tail
+    wide = head[-1] > "\u2e80" or tail[0] > "\u2e80"
+    return head + ("" if wide else " ") + tail
+
+
+def _clip(text: str, width: int) -> str:
+    """按字数裁一行，尽量切在标点上，切不断英文单词，实在不行才加省略号。"""
+    if len(text) <= width:
+        return text
+    head = text[: width - 1]
+    cut = max(head.rfind(mark) for mark in "。；！？，、;")
+    if cut >= width // 2:
+        return head[: cut + 1] + "…"
+    # 半个标识符（META_LAYE…）比少几个字更难读，退回上一个词边界。
+    if head[-1].isascii() and head[-1].isalnum():
+        space = max(head.rfind(" "), head.rfind("—"), head.rfind("："), head.rfind("）"))
+        if space >= width // 3:
+            head = head[:space]
+    return head.rstrip(" ，、,：") + "…"
+
+
+def summarize_notes(notes: str, limit: int = 3, width: int = 60) -> str:
+    """把发布说明压成几行「这次改了什么」，给弹窗那种没有滚动条的位置用。
+
+    只收列表项：安装步骤、代码块、小标题都不是更新内容。整篇没有列表项时退一步
+    取开头几段正文，但只在这个说明确实没有代码块时才这么干 —— 满屏安装命令的说明
+    （``**Flatpak (x86_64)**`` 那段）取出来的首段是安装形态名，比空着更误导。
+
+    返回每行一项、已截断到 ``width`` 的纯文本；一条可用的都没有就返回空串，
+    由调用方决定是只给发布页链接还是干脆省略这一段。
+    """
+    text = _HTML_COMMENT_RE.sub("", notes or "")
+    bullets: list[str] = []
+    prose: list[str] = []
+    in_fence = False
+    has_fence = False
+    # Markdown 的列表项常被折行，续行没有列表标记；不接回去就只剩半句话。
+    wrapping = False
+    for raw in text.splitlines():
+        if _FENCE_RE.match(raw):
+            in_fence = not in_fence
+            has_fence = True
+            wrapping = False
+            continue
+        if in_fence:
+            continue
+        line = raw.strip()
+        if not line:
+            wrapping = False
+            continue
+        if _HEADING_RE.match(line) or line.startswith("|") or _BOLD_LINE_RE.match(line):
+            # 标题、表格、纯粗体小标题（各安装形态的名字）都不是要点。
+            wrapping = False
+            continue
+        item = _BULLET_RE.match(line)
+        if item:
+            cleaned = _plain(item.group(1))
+            if cleaned:
+                bullets.append(cleaned)
+                wrapping = True
+            continue
+        cleaned = _plain(line)
+        if not cleaned:
+            continue
+        if wrapping and bullets:
+            bullets[-1] = _join_wrapped(bullets[-1], cleaned)
+            continue
+        prose.append(cleaned)
+    picked = bullets or ([] if has_fence else prose)
+    lines: list[str] = []
+    seen: set[str] = set()
+    for item in picked:
+        if item in seen:
+            continue
+        seen.add(item)
+        lines.append(_clip(item, width))
+        if len(lines) >= limit:
+            break
+    return "\n".join(lines)
