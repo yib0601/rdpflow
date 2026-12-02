@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import subprocess
 import threading
 from dataclasses import replace
 from datetime import datetime
@@ -27,6 +28,7 @@ from .dialogs import (
     QuickConnectDialog,
 )
 from .freerdp import (
+    STOP_GRACE_SECONDS,
     FreeRDPError,
     FreeRDPLauncher,
     SessionHandle,
@@ -815,6 +817,13 @@ class RDPFlowWindow(Adw.ApplicationWindow):
         retry.set_activatable(True)
         retry.connect("activated", lambda *_: self.retry_compatibility())
         diagnostics.add_row(retry)
+        reconnect = Adw.ActionRow()
+        reconnect.set_title(_("重新连接"))
+        reconnect.set_subtitle(_("断开并立即连一次；画面停在登录界面时用它"))
+        reconnect.set_icon_name("emblem-synchronizing-symbolic")
+        reconnect.set_activatable(True)
+        reconnect.connect("activated", lambda *_: self.reconnect_profile(profile))
+        diagnostics.add_row(reconnect)
         diagnostics_list = Gtk.ListBox()
         diagnostics_list.add_css_class("boxed-list")
         diagnostics_list.set_selection_mode(Gtk.SelectionMode.NONE)
@@ -1007,6 +1016,10 @@ class RDPFlowWindow(Adw.ApplicationWindow):
             return
 
         self.sessions[profile.id] = handle
+        if handle.reaped:
+            self.append_log(
+                _("收掉了 {count} 个没有正常退出的旧会话进程").format(count=handle.reaped)
+            )
         self.show_session_bar(profile)
         self.last_session_profile = profile
         self.failed_id = None
@@ -1117,10 +1130,45 @@ class RDPFlowWindow(Adw.ApplicationWindow):
         if session is None:
             return
         self.stopping_sessions.add(profile.id)
-        session.stop()
+        session.stop(on_forced=lambda: GLib.idle_add(self.report_forced_stop))
         self.append_log(_("正在断开连接；若进程未及时退出，将强制结束。"))
         self.refresh_all()
         self.show_toast(_("正在断开连接"))
+
+    def report_forced_stop(self) -> bool:
+        """断开时没等到 FreeRDP 自己退场，只能强制结束。"""
+        self.append_log(
+            _("会话没在 {seconds} 秒内退出，已强制结束。强制结束可能让服务端把下一次连接卡在登录界面，那时再连一次就好。").format(
+                seconds=int(STOP_GRACE_SECONDS)
+            )
+        )
+        return False
+
+    def reconnect_profile(self, profile: Connection) -> None:
+        """断开这一条，等它真的退干净，再建一条新的。
+
+        "卡在登录界面"这种服务端还没释放会话的情况，唯一确定有效的动作就是
+        "断干净再连一次"。把两段并成一步，顺便保证断开走的是优雅退出 ——
+        先 kill 再连，正是把服务端卡住的那条路。
+        """
+        session = self.sessions.pop(profile.id, None)
+        if session is None or not session.running:
+            self.connect_profile(profile)
+            return
+        self.stopping_sessions.add(profile.id)
+        session.stop(on_forced=lambda: GLib.idle_add(self.report_forced_stop))
+        self.show_toast(_("正在重新连接"))
+
+        def wait_then_connect() -> None:
+            try:
+                session.process.wait(timeout=STOP_GRACE_SECONDS + 1)
+            except (subprocess.TimeoutExpired, OSError):
+                pass
+            GLib.idle_add(self.connect_profile, profile)
+
+        threading.Thread(
+            target=wait_then_connect, name="rdpflow-reconnect", daemon=True
+        ).start()
 
     def retry_compatibility(self) -> None:
         profile = self.selected_connection() or self.last_session_profile

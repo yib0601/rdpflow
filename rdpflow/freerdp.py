@@ -2,9 +2,11 @@ from __future__ import annotations
 
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import threading
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
@@ -17,6 +19,22 @@ from .models import WINDOW_FIT_CLIENT, WINDOW_FIT_SERVER, Connection, resolve_de
 
 class FreeRDPError(RuntimeError):
     pass
+
+
+# 会话进程的环境变量标记。FreeRDP 的命令行只有 ``/args-from:fd:N``，目标地址和
+# 连接名都不在 argv 里，所以"上次没退干净的那一条"没法靠 pgrep 认领；只能在子进程
+# 环境里打一个记号，靠 /proc/<pid>/environ 找回来。
+SESSION_ENV = "RDPFLOW_SESSION"
+
+# 断开时留给 FreeRDP 的退场时间。SIGTERM 之后它要拆通道、向服务端发断开、关文件
+# 句柄，实测 70ms 就退完；而**服务端要靠这次断开把会话释放掉**。客户端被 SIGKILL
+# 掐死时，Windows 的 LogonUI 会留在"锁屏 → 欢迎"的过渡态里，下一次连这个会话就
+# 一直卡在那一帧（rdpflow 连 Windows 时"第一次连卡住、断开重连就好"就是这么来的）。
+# 服务端判定旧连接失效要几十秒，客户端这边多等 5 秒没有任何代价。
+STOP_GRACE_SECONDS = 5.0
+
+# 清理残留会话时，等它自己退出的时间；超时才补 SIGKILL。
+REAP_GRACE_SECONDS = 2.0
 
 
 def _spawn_flags() -> int:
@@ -81,6 +99,78 @@ def freerdp_version(executable: str | None = None) -> str:
 def window_title(connection: Connection) -> str:
     """会话窗口的标题，也是"在窗口列表里找回这个会话"的唯一凭据。"""
     return f"RDPFlow - {connection.name}"
+
+
+def _session_environment(connection_id: str) -> dict[str, str]:
+    """给子进程的环境，额外带上"这条会话属于哪个连接"。"""
+    environment = dict(os.environ)
+    environment[SESSION_ENV] = connection_id
+    return environment
+
+
+def _send_signal(pid: int, number: int) -> None:
+    try:
+        os.kill(pid, number)
+    except (ProcessLookupError, PermissionError):
+        pass
+
+
+def _process_alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def stale_session_pids(connection_id: str) -> list[int]:
+    """列出属于这条连接、但已经没人管的 FreeRDP 进程。
+
+    ``/proc/<pid>/environ`` 只有同用户可读，正好把清理面收窄到"自己的残留"；
+    会话进程是我们自己起的，标记一定带得上。
+    """
+    if runtime.IS_WINDOWS:
+        return []
+    marker = f"{SESSION_ENV}={connection_id}".encode()
+    try:
+        entries = list(Path("/proc").iterdir())
+    except OSError:
+        return []
+    pids: list[int] = []
+    for entry in entries:
+        if not entry.name.isdigit():
+            continue
+        try:
+            environ = (entry / "environ").read_bytes().split(b"\0")
+        except OSError:
+            continue
+        if marker in environ:
+            pids.append(int(entry.name))
+    return pids
+
+
+def reap_stale_sessions(connection_id: str, timeout: float = REAP_GRACE_SECONDS) -> int:
+    """把上一条同连接没退干净的会话收掉，返回收掉几个。
+
+    必须发生在建连之前：服务端还认为旧连接活着时，新连接会被它当成一次"接管"
+    去抢会话，Windows 的登录界面就卡在过渡态。等用户去任务管理器手动杀进程，
+    等于把这个问题丢回给用户。
+    """
+    pids = stale_session_pids(connection_id)
+    if not pids:
+        return 0
+    for pid in pids:
+        _send_signal(pid, signal.SIGTERM)
+    deadline = time.monotonic() + timeout
+    remaining = pids
+    while remaining and time.monotonic() < deadline:
+        time.sleep(0.05)
+        remaining = [pid for pid in remaining if _process_alive(pid)]
+    for pid in remaining:
+        _send_signal(pid, signal.SIGKILL)
+    return len(pids)
 
 
 def build_arguments(
@@ -204,12 +294,22 @@ class SessionHandle:
     process: subprocess.Popen[str]
     connection: Connection
     stop_requested: bool = False
+    reaped: int = 0
 
     @property
     def running(self) -> bool:
         return self.process.poll() is None
 
-    def stop(self, timeout: float = 1.0) -> None:
+    def stop(
+        self,
+        timeout: float = STOP_GRACE_SECONDS,
+        on_forced: Callable[[], None] | None = None,
+    ) -> None:
+        """让 FreeRDP 自己退场；超时才强制结束。
+
+        on_forced 在"没等到它自己退、只能 kill"时调用 —— 这个状态值得说给用户看，
+        因为被掐死的会话有概率让服务端把下一次连接卡在登录界面。
+        """
         if not self.running:
             return
         self.stop_requested = True
@@ -221,11 +321,15 @@ class SessionHandle:
         def enforce_timeout() -> None:
             try:
                 self.process.wait(timeout=timeout)
+                return
             except subprocess.TimeoutExpired:
-                try:
-                    self.process.kill()
-                except ProcessLookupError:
-                    pass
+                pass
+            try:
+                self.process.kill()
+            except ProcessLookupError:
+                return
+            if on_forced is not None:
+                on_forced()
 
         threading.Thread(target=enforce_timeout, name="rdpflow-stop", daemon=True).start()
 
@@ -247,10 +351,11 @@ class FreeRDPLauncher:
         arguments = build_arguments(
             connection, password, screen, scale_factor, session_bar
         )
+        reaped = reap_stale_sessions(connection.id)
         if runtime.handoff_mode() == "fd":
-            process = self._spawn_with_fd(arguments)
+            process = self._spawn_with_fd(arguments, connection.id)
         else:
-            process = self._spawn_with_file(arguments)
+            process = self._spawn_with_file(arguments, connection.id)
 
         def collect() -> None:
             assert process.stdout is not None
@@ -262,9 +367,9 @@ class FreeRDPLauncher:
                 on_exit(process.wait())
 
         threading.Thread(target=collect, name="rdpflow-session", daemon=True).start()
-        return SessionHandle(process=process, connection=connection)
+        return SessionHandle(process=process, connection=connection, reaped=reaped)
 
-    def _spawn_with_fd(self, arguments: list[str]) -> subprocess.Popen[str]:
+    def _spawn_with_fd(self, arguments: list[str], session_id: str) -> subprocess.Popen[str]:
         """POSIX：匿名管道 + /args-from:fd:<n>，密码不落盘、不进 argv。"""
         read_fd, write_fd = os.pipe()
         try:
@@ -279,6 +384,7 @@ class FreeRDPLauncher:
                 bufsize=1,
                 pass_fds=(read_fd,),
                 close_fds=True,
+                env=_session_environment(session_id),
                 creationflags=_spawn_flags(),
             )
         except OSError as error:
@@ -294,7 +400,7 @@ class FreeRDPLauncher:
             raise FreeRDPError(_("无法传递连接参数：{error}").format(error=error)) from error
         return process
 
-    def _spawn_with_file(self, arguments: list[str]) -> subprocess.Popen[str]:
+    def _spawn_with_file(self, arguments: list[str], session_id: str) -> subprocess.Popen[str]:
         """Windows：写 0600 临时文件 + /args-from:file:<path>，进程退出即删。
 
         Windows 的 CreateProcess 会重排 fd 编号，FreeRDP 的 fd: 通道拿不到我们
@@ -326,6 +432,7 @@ class FreeRDPLauncher:
                 errors="replace",
                 bufsize=1,
                 close_fds=True,
+                env=_session_environment(session_id),
                 creationflags=_spawn_flags(),
             )
         except OSError as error:

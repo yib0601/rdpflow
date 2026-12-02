@@ -1,6 +1,8 @@
 import json
 import os
 import subprocess
+import signal
+import sys
 import tempfile
 import threading
 import time
@@ -8,7 +10,16 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock
 
-from rdpflow.freerdp import FreeRDPError, FreeRDPLauncher, SessionHandle, build_arguments
+from rdpflow.freerdp import (
+    SESSION_ENV,
+    STOP_GRACE_SECONDS,
+    FreeRDPError,
+    FreeRDPLauncher,
+    SessionHandle,
+    build_arguments,
+    reap_stale_sessions,
+    stale_session_pids,
+)
 from rdpflow.models import WINDOW_FIT_CLIENT, WINDOW_FIT_OFF, WINDOW_FIT_SERVER, Connection
 
 
@@ -224,6 +235,84 @@ class LauncherTests(unittest.TestCase):
             self.assertNotIn("topsecret", " ".join(payload["argv"]))
             self.assertIn("/p:topsecret", payload["args"])
             self.assertTrue(payload["argv"][1].startswith("/args-from:fd:"))
+
+class SessionHygieneTests(unittest.TestCase):
+    """会话的进场与退场：退场要等够，进场要先清掉没退干净的旧进程。"""
+
+    def test_stop_waits_long_enough_for_the_server(self):
+        """断开是发给服务端的信号，掐得太快服务端就把会话丢在登录过渡态。
+
+        实测 FreeRDP 收到 SIGTERM 后 70ms 就退完，5 秒宽限不会拖慢用户。
+        """
+        process = Mock()
+        process.poll.return_value = None
+        handle = SessionHandle(process=process, connection=Connection(host="192.0.2.10"))
+        handle.stop()
+        self.assertGreaterEqual(process.wait.call_args.kwargs["timeout"], 5.0)
+        self.assertEqual(
+            process.wait.call_args.kwargs["timeout"], STOP_GRACE_SECONDS
+        )
+
+    def test_forced_stop_is_reported(self):
+        process = Mock()
+        process.poll.return_value = None
+        process.wait.side_effect = subprocess.TimeoutExpired("xfreerdp", 0.01)
+        forced = threading.Event()
+        handle = SessionHandle(process=process, connection=Connection(host="192.0.2.10"))
+        handle.stop(timeout=0.01, on_forced=forced.set)
+        self.assertTrue(forced.wait(2), "强制结束没有被通知出去")
+
+    @unittest.skipIf(os.name == "nt", "标记靠 /proc 读，Windows 上没有")
+    def test_stale_session_is_found_by_its_marker(self):
+        marker = Connection(host="192.0.2.10").id
+        child = subprocess.Popen(
+            [sys.executable, "-c", "import time; time.sleep(30)"],
+            env={**os.environ, SESSION_ENV: marker},
+        )
+        try:
+            self.assertEqual(stale_session_pids(marker), [child.pid])
+            self.assertEqual(stale_session_pids("another-connection"), [])
+            self.assertEqual(reap_stale_sessions(marker), 1)
+            self.assertEqual(child.wait(timeout=5), -signal.SIGTERM)
+            self.assertEqual(stale_session_pids(marker), [])
+        finally:
+            if child.poll() is None:
+                child.kill()
+
+    @unittest.skipIf(os.name == "nt", "标记靠 /proc 读，Windows 上没有")
+    def test_launch_reclaims_a_leftover_and_marks_the_new_session(self):
+        connection = Connection(host="192.0.2.10", username="alice")
+        leftover = subprocess.Popen(
+            [sys.executable, "-c", "import time; time.sleep(30)"],
+            env={**os.environ, SESSION_ENV: connection.id},
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            fake = Path(directory) / "fake-xfreerdp"
+            fake.write_text(
+                "#!/usr/bin/python3\n"
+                "import os, sys\n"
+                "fd = int(sys.argv[1].rsplit(':', 1)[1])\n"
+                "with os.fdopen(fd, encoding='utf-8') as handle:\n"
+                "    handle.read()\n"
+                "print(os.environ.get('RDPFLOW_SESSION', ''))\n",
+                encoding="utf-8",
+            )
+            fake.chmod(0o700)
+            output: list[str] = []
+            finished = threading.Event()
+            launcher = FreeRDPLauncher(str(fake))
+            handle = launcher.launch(
+                connection,
+                "pw",
+                output.append,
+                lambda code: finished.set(),
+            )
+            self.assertTrue(finished.wait(5), "fake FreeRDP 没退出")
+            self.assertEqual(handle.reaped, 1)
+            self.assertEqual([line for line in output if line.strip()], [connection.id])
+            self.assertEqual(leftover.wait(timeout=5), -signal.SIGTERM)
+        if leftover.poll() is None:
+            leftover.kill()
 
 
 if __name__ == "__main__":

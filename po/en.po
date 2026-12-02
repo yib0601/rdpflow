@@ -82,6 +82,10 @@ msgstr "Retry the current connection in compatibility mode"
 msgid "会话已启动，但密码没记住：{error}"
 msgstr "Session started, but the password was not saved: {error}"
 
+#: rdpflow/ui.py
+msgid "会话没在 {seconds} 秒内退出，已强制结束。强制结束可能让服务端把下一次连接卡在登录界面，那时再连一次就好。"
+msgstr "The session did not exit within {seconds} s, so it was killed. A killed session can leave the server stuck on the sign-in screen for the next connection; reconnecting once clears it."
+
 #: rdpflow/ui.py:1026
 msgid "会话结束，退出码：{code}"
 msgstr "Session ended with exit code {code}"
@@ -335,6 +339,10 @@ msgstr "Reset the {count} settings above to the current defaults; other fields s
 msgid "搜索连接…"
 msgstr "Search connections…"
 
+#: rdpflow/ui.py
+msgid "收掉了 {count} 个没有正常退出的旧会话进程"
+msgstr "Reclaimed {count} leftover session processes that never exited cleanly"
+
 #: rdpflow/ui.py:648
 msgid "断开"
 msgstr "Disconnect"
@@ -343,6 +351,10 @@ msgstr "Disconnect"
 #: rdpflow/ui.py:721
 msgid "断开后自动重试，最多 5 次"
 msgstr "Retry automatically after a drop, up to 5 times"
+
+#: rdpflow/ui.py
+msgid "断开并立即连一次；画面停在登录界面时用它"
+msgstr "Disconnect and connect again; use it when the picture stalls on the sign-in screen"
 
 #: rdpflow/dialogs.py:42
 #: rdpflow/dialogs.py:478
@@ -447,6 +459,10 @@ msgstr "Disconnecting"
 #: rdpflow/ui.py:1042
 msgid "正在断开连接；若进程未及时退出，将强制结束。"
 msgstr "Disconnecting; the process will be killed if it does not exit promptly."
+
+#: rdpflow/ui.py
+msgid "正在重新连接"
+msgstr "Reconnecting"
 
 #: rdpflow/ui.py:1107
 msgid "没有可复制的内容"
@@ -741,6 +757,10 @@ msgstr "The config file structure is invalid"
 #: rdpflow/ui.py:553
 msgid "配置文件：{path}"
 msgstr "Config file: {path}"
+
+#: rdpflow/ui.py
+msgid "重新连接"
+msgstr "Reconnect"
 
 #: rdpflow/ui.py:1121
 msgid "面向 Linux 日常远程 Windows 的现代连接工具。"
