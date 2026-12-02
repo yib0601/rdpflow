@@ -13,10 +13,32 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 
 from . import __version__, runtime
 from .i18n import _
+
+
+def _prefer_x11_backend() -> None:
+    """在 Wayland 会话里让 GTK 走 X11 后端。
+
+    为什么要这么干：全屏会话期间那条大号控制条必须能压在全屏窗口之上，而这件
+    事只有 override-redirect 的 X11 窗口做得到（mutter 把这类窗口放进
+    ``META_LAYER_OVERRIDE_REDIRECT`` 层，见 sessionbar 模块注释）。Wayland 原生
+    窗口既不能自定位、也不能越过全屏层，mutter 又不实现 layer-shell —— 走
+    Wayland 后端等于这条功能直接不可用。
+
+    RDP 客户端本身（xfreerdp）就是 X11 程序，整套在 Xwayland 里反而更一致。
+    用户显式设了 GDK_BACKEND 就尊重用户，不覆盖。
+    """
+    if os.environ.get("GDK_BACKEND"):
+        return
+    if not os.environ.get("WAYLAND_DISPLAY"):
+        return
+    if not os.environ.get("DISPLAY"):
+        return
+    os.environ["GDK_BACKEND"] = "x11"
 
 USAGE = _(
     """用法：rdpflow [选项] [rdp://主机:端口]
@@ -177,6 +199,8 @@ def _take_option(arguments: list[str], name: str) -> str | None:
 
 
 def main(argv: list[str] | None = None) -> int:
+    # 必须在任何 gi / Gtk 导入之前定后端：GTK 一旦打开 display 就改不了了。
+    _prefer_x11_backend()
     arguments = list(sys.argv[1:] if argv is None else argv)
     if any(item in ("-h", "--help") for item in arguments):
         print(USAGE, end="")

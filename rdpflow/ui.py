@@ -32,9 +32,11 @@ from .freerdp import (
     SessionHandle,
     find_freerdp,
     freerdp_version,
+    window_title,
 )
 from .keyring import KeyringError, PasswordKeyring
 from .i18n import _
+from .sessionbar import SessionBar, leave_fullscreen, session_bar_supported
 from .layout import primary_screen, window_default_size, window_min_size
 from .models import (
     DESKTOP_SCALES,
@@ -130,6 +132,7 @@ class RDPFlowWindow(Adw.ApplicationWindow):
 
         self.keyring = PasswordKeyring()
         self.sessions: dict[str, SessionHandle] = {}
+        self.session_bars: dict[str, SessionBar] = {}
         self.stopping_sessions: set[str] = set()
         self._pending_output: list[str] = []
         self._output_lock = threading.Lock()
@@ -993,6 +996,7 @@ class RDPFlowWindow(Adw.ApplicationWindow):
                 lambda code: GLib.idle_add(self.session_finished, profile.id, code),
                 screen,
                 scale_factor,
+                self.wants_session_bar(profile),
             )
         except FreeRDPError as error:
             self.last_error = str(error)
@@ -1003,6 +1007,7 @@ class RDPFlowWindow(Adw.ApplicationWindow):
             return
 
         self.sessions[profile.id] = handle
+        self.show_session_bar(profile)
         self.last_session_profile = profile
         self.failed_id = None
         self.last_error = ""
@@ -1062,11 +1067,41 @@ class RDPFlowWindow(Adw.ApplicationWindow):
             end.backward_chars(200_000)
             self.log_buffer.delete(start, end)
 
+    def wants_session_bar(self, profile: Connection) -> bool:
+        """这次会话要不要由本进程画控制条。
+
+        三个条件缺一不可：用户没关掉连接条、会话是铺满屏幕的形态、这台机器的窗口
+        管理器允许普通窗口压在全屏窗口之上。任何一条不满足就退回 FreeRDP 自带浮条 ——
+        画一条谁也看不见的条比画一条小得点不中的条更糟。
+        """
+        if not profile.fullscreen_bar:
+            return False
+        if profile.display_mode not in ("fullscreen", "monitors"):
+            return False
+        return session_bar_supported()
+
+    def show_session_bar(self, profile: Connection) -> None:
+        if not self.wants_session_bar(profile):
+            return
+        bar = SessionBar(
+            profile.name,
+            lambda: leave_fullscreen(window_title(profile)),
+            lambda: self.disconnect_profile(profile),
+        )
+        bar.present_bar()
+        self.session_bars[profile.id] = bar
+
+    def hide_session_bar(self, profile_id: str) -> None:
+        bar = self.session_bars.pop(profile_id, None)
+        if bar is not None:
+            bar.close_bar()
+
     def session_finished(self, profile_id: str, code: int) -> None:
         self.flush_pending_output()
         stopped = profile_id in self.stopping_sessions
         self.stopping_sessions.discard(profile_id)
         self.sessions.pop(profile_id, None)
+        self.hide_session_bar(profile_id)
         self.append_log(_("会话结束，退出码：{code}").format(code=code))
         if code and not stopped and code not in (11, 145):
             self.failed_id = profile_id

@@ -53,6 +53,13 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="0.3.5" date="2026-12-02">
+      <description>
+        <p>A session bar is drawn while the remote desktop fills the screen: a 460x60 strip at the top with the connection name, a leave-fullscreen button and a disconnect button, large enough to hit on a 1440p or 4K display.</p>
+        <p>The bar is an override-redirect X11 window, so the window manager keeps it above a fullscreen session instead of dropping it behind, and window lookup uses libX11 directly rather than the wmctrl helper.</p>
+        <p>In a Wayland session the program now selects the X11 backend before GTK starts, which the bar needs to place itself; xfreerdp runs under Xwayland either way. FreeRDP's own floatbar is no longer stacked on top once the drawn bar is available.</p>
+      </description>
+    </release>
     <release version="0.3.4" date="2026-11-30">
       <description>
         <p>A new check-for-updates action queries the latest GitHub release and compares it with the running version.</p>

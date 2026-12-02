@@ -134,6 +134,29 @@ class ArgumentTests(unittest.TestCase):
         self.assertFalse(profile.microphone)
         self.assertNotIn("/microphone", build_arguments(profile, None))
 
+    def test_session_bar_replaces_the_floatbar(self):
+        """自绘控制条在场时不能再发 /floatbar。
+
+        FreeRDP 那条 24px 浮条和我们的条都贴在屏幕顶上，两个一起出现等于互相遮挡，
+        而用户点不中的正是 FreeRDP 那条。
+        """
+        profile = Connection(host="192.0.2.10")
+        self.assertIn("/floatbar:default:visible", build_arguments(profile, None))
+        self.assertNotIn(
+            "/floatbar:default:visible", build_arguments(profile, None, session_bar=True)
+        )
+
+    def test_session_bar_respects_the_floatbar_switch(self):
+        """用户关掉连接条时两条都不该出现。"""
+        profile = Connection(host="192.0.2.10", fullscreen_bar=False)
+        arguments = build_arguments(profile, None, session_bar=True)
+        self.assertNotIn("/floatbar:default:visible", arguments)
+
+    def test_window_title_carries_the_profile_name(self):
+        """标题是退出全屏时反查窗口的唯一钥匙，格式钉死。"""
+        profile = Connection(name="公司机器", host="192.0.2.10")
+        self.assertIn("/t:RDPFlow - 公司机器", build_arguments(profile, None))
+
     def test_microphone_is_a_plain_switch_without_value(self):
         """裸 /microphone 最稳：后端优先级交给 FreeRDP（Linux pulse→oss→alsa，Windows winmm）。
 

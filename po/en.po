@@ -872,3 +872,9 @@ msgstr "Network unreachable, update check failed: {detail}"
 
 msgid "软件更新"
 msgstr "Software update"
+
+msgid "断开连接"
+msgstr "Disconnect"
+
+msgid "退出全屏"
+msgstr "Leave fullscreen"

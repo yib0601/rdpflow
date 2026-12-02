@@ -5,6 +5,30 @@
 
 ## [Unreleased]
 
+## [0.3.5] - 2026-12-02
+
+### Added
+
+- **全屏会话控制条**：会话铺满屏幕（全屏 / 多屏）时，在屏幕顶部居中给一条 460×60
+  的自绘控制条，44px 按钮 + 22px 图标，左侧是连接名，右侧「退出全屏」「断开连接」。
+  取代 FreeRDP 自带浮条 —— 那个尺寸在源码里写死（`xf_floatbar.c` 的
+  `FLOATBAR_HEIGHT` 26 / `FLOATBAR_BUTTON_WIDTH` 24），命令行只有
+  sticky / default / show / position 四个开关，没有尺寸参数，1440p 以上只剩指甲盖大。
+- 控制条走 override-redirect：mutter 把这类窗口放进 `META_LAYER_OVERRIDE_REDIRECT`
+  层，才能压在全屏会话之上。被正常管理的窗口做不到 —— 实测 `wmctrl -e` 与
+  `xdotool windowmove` 都被 WM 忽略，窗口只会停在它随手摆的角落。
+- 找窗口、退全屏、摆位置全走 libX11（`_NET_WM_NAME` 查标题、EWMH 客户端消息退
+  全屏），不再依赖 `wmctrl` —— 少一个用户不装就静默失效的外部工具。
+
+### Changed
+
+- **Wayland 会话下自动走 X11 后端**：`main()` 在导入 GTK 之前，若检测到
+  `WAYLAND_DISPLAY` 与 `DISPLAY` 同时存在且用户没设 `GDK_BACKEND`，就设成 `x11`。
+  Wayland 原生窗口既不能自定位也越不过全屏层，mutter 又不实现 layer-shell —— 不切
+  后端，上述控制条直接不可用。xfreerdp 本来就是 X11 程序，整条链路反而更一致。
+- 全屏时不再叠 FreeRDP 的浮条（`/floatbar` 只在画不出控制条时才下发），窗口标题
+  统一为 `RDPFlow - <连接名>`，退出全屏与断开都靠它反查窗口。
+
 ## [0.3.4] - 2026-11-30
 
 ### Added

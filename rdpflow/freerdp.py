@@ -78,16 +78,26 @@ def freerdp_version(executable: str | None = None) -> str:
     return output.splitlines()[0] if output else _("版本未知")
 
 
+def window_title(connection: Connection) -> str:
+    """会话窗口的标题，也是"在窗口列表里找回这个会话"的唯一凭据。"""
+    return f"RDPFlow - {connection.name}"
+
+
 def build_arguments(
     connection: Connection,
     password: str | None,
     screen: tuple[int, int] | None = None,
     scale_factor: int = 1,
+    session_bar: bool = False,
 ) -> list[str]:
     """拼 FreeRDP 参数。
 
     screen / scale_factor 是本机显示器信息，只用来把"自动"画布算成具体尺寸；
     显式给了分辨率（如 2560x1440）时它们不参与，参数与本机屏幕无关。
+
+    session_bar 表示调用方自己画了全屏控制条（见 sessionbar.py）：此时不再让
+    FreeRDP 画它那条 24px 的浮条，两条叠在屏幕顶上只会互相遮挡，而用户点不中的
+    恰恰是 FreeRDP 那条。
     """
     errors = connection.validate()
     if errors:
@@ -98,7 +108,7 @@ def build_arguments(
         f"/v:{connection.endpoint}",
         f"/port:{connection.port}",
         f"/size:{width}x{height}",
-        f"/t:RDPFlow - {connection.name}",
+        f"/t:{window_title(connection)}",
         "/gfx",
         f"/cert:{connection.certificate_mode}",
     ]
@@ -130,7 +140,7 @@ def build_arguments(
     desktop_scale = resolve_desktop_scale(connection.desktop_scale, scale_factor)
     if desktop_scale:
         arguments.append(f"/scale-desktop:{desktop_scale}")
-    if connection.fullscreen_bar:
+    if connection.fullscreen_bar and not session_bar:
         arguments.append("/floatbar:default:visible")
     if connection.clipboard:
         arguments.append("+clipboard")
@@ -232,8 +242,11 @@ class FreeRDPLauncher:
         on_exit: Callable[[int], None],
         screen: tuple[int, int] | None = None,
         scale_factor: int = 1,
+        session_bar: bool = False,
     ) -> SessionHandle:
-        arguments = build_arguments(connection, password, screen, scale_factor)
+        arguments = build_arguments(
+            connection, password, screen, scale_factor, session_bar
+        )
         if runtime.handoff_mode() == "fd":
             process = self._spawn_with_fd(arguments)
         else:

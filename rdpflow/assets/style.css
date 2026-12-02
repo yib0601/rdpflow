@@ -151,3 +151,45 @@
 .error {
   color: @error_color;
 }
+
+/* 全屏会话顶部的连接条。独立顶层窗口，所以底色要自己给足：半透明深色保证在
+   任何远程画面上都读得清，圆角与窗口透明配合，避免露出方形窗口底。
+   按钮按 44px 触摸下限给，图标 22px —— FreeRDP 自带的浮条是 24px 按钮，这就是
+   这个窗口存在的理由。 */
+.session-bar-window {
+  background: transparent;
+}
+
+.session-bar {
+  background: alpha(#101215, 0.86);
+  border: 1px solid alpha(#ffffff, 0.12);
+  border-radius: 16px;
+  padding: 8px 10px 8px 16px;
+  color: #ffffff;
+  box-shadow: 0 6px 24px alpha(#000000, 0.45);
+}
+
+.session-bar-title {
+  color: #ffffff;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.session-bar button.session-bar-button {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border-radius: 12px;
+  background: alpha(#ffffff, 0.10);
+  color: #ffffff;
+  border: none;
+  box-shadow: none;
+}
+
+.session-bar button.session-bar-button:hover {
+  background: alpha(#ffffff, 0.20);
+}
+
+.session-bar button.session-bar-button:active {
+  background: alpha(#ffffff, 0.28);
+}
