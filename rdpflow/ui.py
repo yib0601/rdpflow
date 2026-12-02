@@ -1082,15 +1082,14 @@ class RDPFlowWindow(Adw.ApplicationWindow):
             self.log_buffer.delete(start, end)
 
     def wants_session_bar(self, profile: Connection) -> bool:
-        """这次会话要不要由本进程画控制条。
+        """这次会话要不要由本进程画吸附控制条。
 
-        三个条件缺一不可：用户没关掉连接条、会话是铺满屏幕的形态、这台机器的窗口
-        管理器允许普通窗口压在全屏窗口之上。任何一条不满足就退回 FreeRDP 自带浮条 ——
-        画一条谁也看不见的条比画一条小得点不中的条更糟。
+        两个条件：用户没关掉连接条、这台机器能精确摆 override-redirect 窗口。
+        不再限制 display_mode —— 吸附条贴的是会话窗口本身，窗口模式和全屏模式
+        都适用；藏在窗口顶部、悬停才出现，也不会挡住普通窗口里的远程内容。
+        任一条件不满足就退回 FreeRDP 自带浮条。
         """
         if not profile.fullscreen_bar:
-            return False
-        if profile.display_mode not in ("fullscreen", "monitors"):
             return False
         return session_bar_supported()
 
@@ -1099,6 +1098,7 @@ class RDPFlowWindow(Adw.ApplicationWindow):
             return
         bar = SessionBar(
             profile.name,
+            window_title(profile),
             lambda: leave_fullscreen(window_title(profile)),
             lambda: self.disconnect_profile(profile),
         )

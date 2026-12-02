@@ -53,6 +53,12 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="0.3.7" date="2026-12-02">
+      <description>
+        <p>The session bar now attaches to the top edge of the RDP session window, centred and hidden until the pointer moves near the top. It works in windowed and fullscreen sessions, and slides away when the pointer leaves.</p>
+        <p>The bar follows the session window's position instead of sitting at a fixed spot on the screen, and stays out of the way until needed.</p>
+      </description>
+    </release>
     <release version="0.3.6" date="2026-12-02">
       <description>
         <p>The update dialog now shows only the conclusion: the running version, the recommended download and up to three points about what changed. The full release notes stay on the release page instead of filling the modal with install commands.</p>

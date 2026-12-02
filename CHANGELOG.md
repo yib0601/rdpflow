@@ -3,6 +3,29 @@
 本文件格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.3.7] - 2026-12-02
+
+### Changed
+
+- **连接条改成吸附会话窗口、悬停才出现的控制条**。之前的控制条是一块独立窗口，
+  永远钉在屏幕顶部（还被 WM 夹到顶栏下沿），跟远程桌面窗口没有任何视觉关联，
+  用户分不清它管的是哪个会话。现在控制条贴在 xfreerdp 会话窗口上沿内侧、水平
+  居中，平时藏在屏幕外，鼠标移到窗口顶部热区（或条本体）才滑出来，移开就收回；
+  跟随会话窗口的位置走，而不是钉死在屏幕某处。视觉上与远程窗口是一体的。
+- 控制条不再按 display_mode 限制 —— 吸附条贴的是会话窗口本身，窗口模式和全屏
+  模式都适用；藏在顶部、悬停才出现，不会挡住普通窗口里的远程内容。只在 X11
+  （含 Xwayland）下启用，GNOME Wayland 下继续用 FreeRDP 自带浮条。
+- 显隐靠把窗口挪进/挪出屏幕，而不是 `set_visible(False)`：GTK4 隐藏顶层窗口会
+  销毁它的原生 X surface，再显示重建一个新 XID，override-redirect 与摆位全丢。
+  条一直映射着、只在屏幕内外之间移动，XID 保持稳定。
+- 控制条高度 54px（原 60px），上下内边距收紧，44px 按钮 + 22px 图标不变。
+
+### Added
+
+- `sessionbar_geometry.bar_position()` / `pointer_over_bar()` 作为纯几何函数，
+  配套单测覆盖居中、窗口窄于条、指针在热区/条本体/窗口外/无指针等情形。几何计算
+  单独成模块、不 import gi，测试才能在 CI 那套无 PyGObject 的裸解释器里跑。
+
 ## [0.3.6] - 2026-12-02
 
 ### Changed
@@ -265,7 +288,8 @@
 - RPM 打包（`build-rpm.sh` + `rdpflow.spec`）。
 - 单元测试与 GTK 冒烟测试。
 
-[Unreleased]: https://github.com/yib0601/rdpflow/compare/v0.3.6...HEAD
+[Unreleased]: https://github.com/yib0601/rdpflow/compare/v0.3.7...HEAD
+[0.3.7]: https://github.com/yib0601/rdpflow/releases/tag/v0.3.7
 [0.3.6]: https://github.com/yib0601/rdpflow/releases/tag/v0.3.6
 [0.3.5]: https://github.com/yib0601/rdpflow/releases/tag/v0.3.5
 [0.3.4]: https://github.com/yib0601/rdpflow/releases/tag/v0.3.4

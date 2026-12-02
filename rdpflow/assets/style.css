@@ -152,8 +152,9 @@
   color: @error_color;
 }
 
-/* 全屏会话顶部的连接条。独立顶层窗口，所以底色要自己给足：半透明深色保证在
-   任何远程画面上都读得清，圆角与窗口透明配合，避免露出方形窗口底。
+/* 吸附在 RDP 会话窗口顶部、悬停才出现的连接条。半透明深色保证在任何远程
+   画面上都读得清，圆角与窗口透明配合，避免露出方形窗口底。整条高 54px：
+   44px 按钮 + 上下各 4px 内边距 + 1px 边框。
    按钮按 44px 触摸下限给，图标 22px —— FreeRDP 自带的浮条是 24px 按钮，这就是
    这个窗口存在的理由。 */
 .session-bar-window {
@@ -164,7 +165,7 @@
   background: alpha(#101215, 0.86);
   border: 1px solid alpha(#ffffff, 0.12);
   border-radius: 16px;
-  padding: 8px 10px 8px 16px;
+  padding: 4px 10px 4px 16px;
   color: #ffffff;
   box-shadow: 0 6px 24px alpha(#000000, 0.45);
 }

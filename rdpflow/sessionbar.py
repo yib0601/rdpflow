@@ -1,6 +1,7 @@
-"""全屏会话期间的大号连接条。
+"""吸附在 RDP 会话窗口内部的悬停控制条。
 
-负责：会话跑到全屏（或铺满多屏）时，在屏幕顶部给出一条看得清、点得中的控制条，
+负责：给 xfreerdp 会话窗口配一条看得清、点得中的控制条，贴在会话窗口上沿内侧、
+      水平居中，鼠标移到窗口顶部才滑出来、移开就收回，视觉上跟远程窗口是一体的。
       上面只有两个动作 —— 退出全屏、断开连接。
 不负责：会话本身怎么起、FreeRDP 参数怎么拼、何时算"会话结束" —— 那些在 ui / freerdp。
 
@@ -9,10 +10,14 @@
 命令行只有 sticky / default / show / position 四个开关，没有任何尺寸参数。1440p 以上
 的画面上那三个图标只有指甲盖大小，且贴在屏幕上沿、鼠标不动就缩回去，实际摸不到。
 
-能不能压在全屏会话上，取决于窗口管理器而不是本模块：
-- X11 会话（真的 Xorg，或 Xwayland 里的 X11 会话）：窗口可被提到普通窗口之上，
-  本控制条启用；
-- GNOME Wayland：mutter 把全屏窗口放进独立的层，普通顶层窗口压不上去，此时
+为什么要"吸附 + 悬停"而不是独立窗口：独立窗口飘在屏幕别处，跟远程桌面没有关系，
+用户分不清哪个才是会话的控制。把条贴进会话窗口、平时藏起来、鼠标靠近顶部才出现，
+才像是远程窗口自带的控件。
+
+能不能做到，取决于窗口管理器：
+- X11 会话（真的 Xorg，或 Xwayland 里的 X11 会话）：可以把窗口改成
+  override-redirect 精确摆位、叠在 xfreerdp 窗口之上，本控制条启用；
+- GNOME Wayland：mutter 把窗口分到独立层，普通顶层窗口压不上去，此时
   ``session_bar_supported()`` 返回 False，会话继续用 FreeRDP 自带的浮条。
 
 为什么不用 ``wmctrl -e`` 摆位置：被窗口管理器收下的窗口，位置由 WM 说了算。
@@ -21,7 +26,11 @@
 的做法是把窗口改成 override-redirect（``XChangeWindowAttributes`` 设
 ``CWOverrideRedirect``）—— 改成 overrideredirect 后 WM 不再管理它，``XMoveWindow``
 立刻精确到位；mutter 把这类窗口放在 ``META_LAYER_OVERRIDE_REDIRECT`` 层，正好在
-全屏会话之上。代价是 WM 也不再管它的叠放/任务栏，那本来也是我们要的。
+会话窗口之上。代价是 WM 也不再管它的叠放/任务栏，那本来也是我们要的。
+
+显隐为什么用"挪出屏幕"而不是 ``set_visible(False)``：GTK4 隐藏顶层窗口会销毁它的
+原生 X surface，再显示重建一个新 XID，override-redirect 和摆位全丢。窗口一直映射
+着、只在屏幕内外之间移动，XID 就稳定了。
 """
 
 from __future__ import annotations
@@ -33,19 +42,30 @@ from typing import Callable
 import gi
 
 gi.require_version("Gtk", "4.0")
+gi.require_version("Gdk", "4.0")
 from gi.repository import Gdk, GLib, Gtk, Pango
 
 from .i18n import _
+from .sessionbar_geometry import (
+    BAR_HEIGHT,
+    BAR_MARGIN_INNER,
+    BAR_WIDTH,
+    HOVER_STRIP_HEIGHT,
+    bar_position,
+    pointer_over_bar,
+)
 
-# 条本体的尺寸。按"手指能点到"给：按钮 44px 是触摸下限，图标 22px 在 1440p 上
-# 也能一眼认出。整条高度比按钮多一圈留白。
 # BAR_MARGIN_TOP 取 32 是为了落在 GNOME 顶栏下沿 —— 条压在时间/托盘上就算看得见
 # 也挡事。别家 WM 的顶栏更矮，这里会往下多让几像素，不值得为此去读 _NET_WORKAREA。
-BAR_WIDTH = 460
-BAR_HEIGHT = 60
 BAR_MARGIN_TOP = 32
 BUTTON_SIZE = 44
 ICON_SIZE = 22
+TRACK_INTERVAL_MS = 150
+# 收起控制条不是 set_visible(False)：GTK4 在隐藏顶层窗口时会销毁它的原生
+# X surface，再显示会重建一个新 XID， override-redirect 和摆位全丢。改成把
+# 窗口挪到屏幕外，XID 一直在，显隐只是挪进挪出。
+OFFSCREEN_X = -10000
+OFFSCREEN_Y = -10000
 
 
 def is_x11_session() -> bool:
@@ -244,6 +264,18 @@ class _X11:
             ctypes.POINTER(ctypes.c_uint),
             ctypes.POINTER(ctypes.c_uint),
         ]
+        lib.XQueryPointer.restype = ctypes.c_int
+        lib.XQueryPointer.argtypes = [
+            ctypes.c_void_p,
+            ctypes.c_ulong,
+            ctypes.POINTER(ctypes.c_ulong),
+            ctypes.POINTER(ctypes.c_ulong),
+            ctypes.POINTER(ctypes.c_int),
+            ctypes.POINTER(ctypes.c_int),
+            ctypes.POINTER(ctypes.c_int),
+            ctypes.POINTER(ctypes.c_int),
+            ctypes.POINTER(ctypes.c_uint),
+        ]
         self._display = lib.XOpenDisplay((display_name or ":0").encode())
         if not self._display:
             raise OSError(f"XOpenDisplay({display_name!r}) failed")
@@ -296,6 +328,35 @@ class _X11:
         if not status:
             return None
         return (x.value, y.value, width.value, height.value)
+
+    def pointer(self) -> tuple[int, int] | None:
+        """指针相对 root 的位置 ``(root_x, root_y)``；问不到时 None。
+
+        用 XQueryPointer 查的是 server 侧全局指针位置 —— xfreerdp 抓取指针后
+        依然能问到，比依赖 GTK 的 enter/leave 事件可靠（浮层平时是没映射的，
+        根本收不到 hover 事件）。
+        """
+        root = ctypes.c_ulong()
+        child = ctypes.c_ulong()
+        root_x = ctypes.c_int()
+        root_y = ctypes.c_int()
+        win_x = ctypes.c_int()
+        win_y = ctypes.c_int()
+        mask = ctypes.c_uint()
+        status = self._lib.XQueryPointer(
+            self._display,
+            self._root,
+            ctypes.byref(root),
+            ctypes.byref(child),
+            ctypes.byref(root_x),
+            ctypes.byref(root_y),
+            ctypes.byref(win_x),
+            ctypes.byref(win_y),
+            ctypes.byref(mask),
+        )
+        if not status:
+            return None
+        return (root_x.value, root_y.value)
 
     def children(self, window: int | None = None) -> list[int]:
         parent = self._root if window is None else window
@@ -428,7 +489,11 @@ def _shared_x11() -> _X11 | None:
 
 
 class SessionBar(Gtk.Window):
-    """顶部常驻的控制条。
+    """吸附在 RDP 会话窗口内部的悬停控制条。
+
+    不再是独立窗口摆到屏幕顶：这条始终贴着会话窗口上沿内侧、水平居中，只有
+    鼠标移到会话窗口顶部（或条本身）时才滑出来，移开就挪到屏幕外藏起来。
+    视觉上就跟远程窗口是一体的。
 
     两个回调都由 ui 提供：``on_restore`` 退出全屏，``on_disconnect`` 结束会话。
     条本身不管会话状态，会话结束由 ui 调 ``close_bar()`` 销毁。
@@ -437,6 +502,7 @@ class SessionBar(Gtk.Window):
     def __init__(
         self,
         title: str,
+        session_title: str,
         on_restore: Callable[[], None],
         on_disconnect: Callable[[], None],
     ) -> None:
@@ -444,9 +510,14 @@ class SessionBar(Gtk.Window):
         # 只能靠一个唯一的窗口标题让 X11 那边反查（见 _locate）。
         self._lookup_title = f"RDPFlow Session Bar {os.getpid()}"
         super().__init__(title=self._lookup_title)
+        self._session_title = session_title
         self._on_restore = on_restore
         self._on_disconnect = on_disconnect
         self._window_id: str | None = None
+        self._track_source_id: int | None = None
+        self._visible = False
+        self._left = OFFSCREEN_X
+        self._top = OFFSCREEN_Y
 
         self.add_css_class("session-bar-window")
         self.set_decorated(False)
@@ -487,24 +558,30 @@ class SessionBar(Gtk.Window):
         self._on_disconnect()
 
     def present_bar(self) -> None:
-        """显示并把窗口提到全屏会话之上。
-
-        用 ``set_visible`` 而不是 ``present``：present 会抢键盘焦点，而会话刚建立时
-        焦点在 xfreerdp 窗口里，抢一下等于吞掉用户第一个按键。
-        """
+        """建好窗口并开始跟随会话窗口；一开始藏在屏幕外，等悬停再滑出来。"""
+        x11 = _shared_x11()
+        if x11 is None:
+            return
         self.set_visible(True)
+        # 先挪到屏幕外再找 XID：别在用户还没悬停时闪一下。
+        self.move_to(OFFSCREEN_X, OFFSCREEN_Y)
         GLib.timeout_add(120, self._locate, 0)
 
     def close_bar(self) -> None:
+        """停掉轮询再销毁，别让定时器打到已销毁的窗口上。"""
+        if self._track_source_id is not None:
+            GLib.source_remove(self._track_source_id)
+            self._track_source_id = None
         self.destroy()
 
     def _locate(self, attempt: int) -> bool:
-        """等窗口被 WM 收下后找它的 X11 id，找到就提层、去边框、摆位置。"""
+        """等窗口被 WM 收下后找它的 X11 id，找到就脱管、开始跟随。"""
         if self._window_id is not None:
             return False
         self._window_id = self._find_window()
         if self._window_id is not None:
             self._place(self._window_id)
+            self._track_source_id = GLib.timeout_add(TRACK_INTERVAL_MS, self._track)
             return False
         if attempt < 20:
             GLib.timeout_add(120, self._locate, attempt + 1)
@@ -517,16 +594,50 @@ class SessionBar(Gtk.Window):
         # 边框不归我们管：GTK 的 set_decorated(False) 已经把 _MOTIF_WM_HINTS 写成
         # decorations=0（实测 0x3,0x1,0x0,0x0,0x0），mutter 据此不加标题栏。
         # 手工再写一次反而会把 flags 写坏，边框又回来 —— 别碰它。
-        x, y, width, _height = _monitor_geometry()
-        left = x + max(0, (width - BAR_WIDTH) // 2)
-        # y 给多少都会被 mutter 夹到顶栏下沿（实测请求 0 / 8 都落回 32），
-        # 所以这里只管贴顶，夹多少由 WM 决定，不去猜顶栏高度。
-        top = y + BAR_MARGIN_TOP
-
         x11 = _shared_x11()
         if x11 is None:
             return
         # 顺序要紧：先脱管再摆，反过来的话位置会被 mutter 改回去。
         x11.make_override_redirect(window_id)
-        x11.move(window_id, left, top)
+        self.move_to(OFFSCREEN_X, OFFSCREEN_Y)
+
+    def move_to(self, x: int, y: int) -> None:
+        x11 = _shared_x11()
+        if x11 is None or self._window_id is None:
+            return
+        x11.move(self._window_id, x, y)
+
+    def _track(self) -> bool:
+        """每 150ms 读一次会话窗口几何和指针位置，更新条的位置与显隐。"""
+        x11 = _shared_x11()
+        if x11 is None or self._window_id is None:
+            return True  # 还没准备好，下个 tick 再试
+
+        session_id = x11.find_window(self._session_title)
+        geometry = (
+            x11.geometry(hex(session_id)) if session_id is not None else None
+        )
+        if geometry is None:
+            # 会话窗口还没起来或已经关了，藏起来等它出现。
+            self._set_visible(False)
+            return True
+
+        left, top = bar_position(geometry)
+        self._left, self._top = left, top
+        pointer = x11.pointer()
+        should_show = pointer_over_bar(pointer, geometry, left, top)
+        self._set_visible(should_show)
+        if should_show:
+            self.move_to(left, top)
+        return True
+
+    def _set_visible(self, visible: bool) -> None:
+        """显隐靠挪进挪出屏幕，而不是 set_visible —— 保住 XID 不被重建。"""
+        if visible == self._visible:
+            return
+        self._visible = visible
+        if visible:
+            self.move_to(self._left, self._top)
+        else:
+            self.move_to(OFFSCREEN_X, OFFSCREEN_Y)
 
