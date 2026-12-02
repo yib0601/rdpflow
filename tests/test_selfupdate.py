@@ -113,15 +113,31 @@ class PlanTests(unittest.TestCase):
             "/VERYSILENT", "/SUPPRESSMSGBOXES", "/RESTARTAPPLICATIONS", "/CLOSEAPPLICATIONS"
         ))
 
+    @staticmethod
+    def _has_sequence(command, sequence):
+        """提权前缀长短随环境变（pkexec 一段，sudo -n 两段），只钉住动作片段。"""
+        width = len(sequence)
+        return any(
+            command[i:i + width] == sequence
+            for i in range(len(command) - width + 1)
+        )
+
     def test_package_and_flatpak_commands(self):
         deb = selfupdate.make_plan(self.asset, "deb", self.downloaded)
-        self.assertEqual(deb.commands[0][1:3], ("dpkg", "-i"))
+        self.assertTrue(self._has_sequence(deb.commands[0], ("dpkg", "-i")))
         rpm = selfupdate.make_plan(self.asset, "rpm", self.downloaded)
-        self.assertEqual(rpm.commands[0][1:3], ("rpm", "-Uvh"))
+        self.assertTrue(self._has_sequence(rpm.commands[0], ("rpm", "-Uvh")))
         flatpak = selfupdate.make_plan(self.asset, "flatpak", self.downloaded)
         self.assertEqual(flatpak.commands[0][:2], ("flatpak", "install"))
         wheel = selfupdate.make_plan(self.asset, "source", self.downloaded)
         self.assertIn("pip", wheel.commands[0])
+
+    def test_package_falls_back_to_sudo_without_pkexec(self):
+        # CI runner 没有 pkexec，提权前缀变成 sudo -n 两段；动作片段不能跟着错位。
+        with patch.object(selfupdate.shutil, "which", return_value=None):
+            deb = selfupdate.make_plan(self.asset, "deb", self.downloaded)
+        self.assertEqual(deb.commands[0][:2], ("sudo", "-n"))
+        self.assertTrue(self._has_sequence(deb.commands[0], ("dpkg", "-i")))
 
     def test_channel_detected_when_not_given(self):
         with patch.object(selfupdate, "detect_channel", return_value="appimage"):
