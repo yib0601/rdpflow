@@ -1,0 +1,211 @@
+"""自更新链路单测：下载校验、各渠道安装方案、执行与重启命令。
+
+这些测试刻意不碰网络、不装包、不起图形会话 —— 下载器注入 opener，安装器注入
+runner，重启只算命令不改进程。这样在 CI 里也能把「点一下立即更新」背后的
+每一步钉住，避免某天改了打包形态却没人发现更新按钮悄悄失效。
+"""
+
+import io
+import os
+import tarfile
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from rdpflow import selfupdate
+from rdpflow.update import Asset
+
+
+def make_asset(name="rdpflow-0.3.7-x86_64.AppImage", size=None, url=None):
+    payload = b"x" * 128
+    return Asset(
+        name=name,
+        url=url or f"https://example.invalid/{name}",
+        size=len(payload) if size is None else size,
+    ), payload
+
+
+class FakeResponse:
+    def __init__(self, payload, content_length=None):
+        self.stream = io.BytesIO(payload)
+        self.headers = {}
+        if content_length is not None:
+            self.headers["Content-Length"] = str(content_length)
+        self.closed = False
+
+    def read(self, size=-1):
+        return self.stream.read(size)
+
+    def close(self):
+        self.closed = True
+
+
+class DownloadTests(unittest.TestCase):
+    def test_download_streams_and_reports_progress(self):
+        asset, payload = make_asset()
+        events = []
+
+        def opener(url, timeout):
+            self.assertIn(asset.name, url)
+            return FakeResponse(payload, content_length=len(payload))
+
+        with tempfile.TemporaryDirectory() as scratch:
+            target = selfupdate.download(
+                asset, scratch, progress=lambda done, total: events.append((done, total)), opener=opener
+            )
+            self.assertEqual(target.read_bytes(), payload)
+            self.assertEqual(events[-1], (len(payload), len(payload)))
+            self.assertTrue(all(total == len(payload) for _, total in events))
+
+    def test_download_uses_asset_size_when_no_header(self):
+        asset, payload = make_asset()
+        events = []
+        with tempfile.TemporaryDirectory() as scratch:
+            selfupdate.download(
+                asset,
+                scratch,
+                progress=lambda done, total: events.append((done, total)),
+                opener=lambda url, timeout: FakeResponse(payload),
+            )
+        self.assertEqual(events[-1], (len(payload), len(payload)))
+
+    def test_download_rejects_size_mismatch_and_removes_partial(self):
+        asset, payload = make_asset(size=999)
+        with tempfile.TemporaryDirectory() as scratch:
+            with self.assertRaises(selfupdate.InstallError):
+                selfupdate.download(asset, scratch, opener=lambda url, timeout: FakeResponse(payload))
+            self.assertEqual(list(Path(scratch).iterdir()), [])
+
+    def test_download_wraps_network_error(self):
+        asset, _ = make_asset()
+
+        def opener(url, timeout):
+            raise OSError("connection refused")
+
+        with tempfile.TemporaryDirectory() as scratch:
+            with self.assertRaises(selfupdate.InstallError) as caught:
+                selfupdate.download(asset, scratch, opener=opener)
+            self.assertIn("connection refused", caught.exception.detail)
+
+
+class PlanTests(unittest.TestCase):
+    def setUp(self):
+        self.asset, _ = make_asset()
+        self.downloaded = Path("/tmp/rdpflow-test-asset")
+
+    def test_appimage_plan_targets_current_binary(self):
+        plan = selfupdate.make_plan(self.asset, "appimage", self.downloaded, appimage_path="/opt/RDPFlow.AppImage")
+        self.assertEqual(plan.kind, "appimage")
+        self.assertEqual(str(plan.target), "/opt/RDPFlow.AppImage")
+
+    def test_portable_plan_targets_bundle_root(self):
+        plan = selfupdate.make_plan(self.asset, "portable", self.downloaded)
+        self.assertEqual(plan.kind, "portable")
+        self.assertIsNotNone(plan.target)
+
+    def test_windows_installer_command(self):
+        plan = selfupdate.make_plan(self.asset, "windows", self.downloaded)
+        self.assertEqual(plan.kind, "installer")
+        self.assertTrue(plan.restarts_installer)
+        command = plan.commands[0]
+        self.assertEqual(command[1:], (
+            "/VERYSILENT", "/SUPPRESSMSGBOXES", "/RESTARTAPPLICATIONS", "/CLOSEAPPLICATIONS"
+        ))
+
+    def test_package_and_flatpak_commands(self):
+        deb = selfupdate.make_plan(self.asset, "deb", self.downloaded)
+        self.assertEqual(deb.commands[0][1:3], ("dpkg", "-i"))
+        rpm = selfupdate.make_plan(self.asset, "rpm", self.downloaded)
+        self.assertEqual(rpm.commands[0][1:3], ("rpm", "-Uvh"))
+        flatpak = selfupdate.make_plan(self.asset, "flatpak", self.downloaded)
+        self.assertEqual(flatpak.commands[0][:2], ("flatpak", "install"))
+        wheel = selfupdate.make_plan(self.asset, "source", self.downloaded)
+        self.assertIn("pip", wheel.commands[0])
+
+    def test_channel_detected_when_not_given(self):
+        with patch.object(selfupdate, "detect_channel", return_value="appimage"):
+            plan = selfupdate.make_plan(self.asset, None, self.downloaded, appimage_path="/tmp/app.AppImage")
+        self.assertEqual(plan.kind, "appimage")
+
+
+class ExecuteTests(unittest.TestCase):
+    def setUp(self):
+        self.asset, _ = make_asset()
+
+    def test_wheel_runs_command_through_runner(self):
+        asset, _ = make_asset(name="rdpflow-0.3.7-py3-none-any.whl")
+        plan = selfupdate.make_plan(asset, "source", Path("/tmp/pkg.whl"))
+        seen = []
+        selfupdate.execute(plan, runner=lambda command: seen.append(command))
+        self.assertEqual(seen, list(plan.commands))
+
+    def test_appimage_replaces_target_and_sets_executable(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            downloaded = Path(scratch) / "new.AppImage"
+            downloaded.write_bytes(b"new")
+            target = Path(scratch) / "RDPFlow.AppImage"
+            target.write_bytes(b"old")
+            plan = selfupdate.make_plan(self.asset, "appimage", downloaded, appimage_path=str(target))
+            selfupdate.execute(plan)
+            self.assertEqual(target.read_bytes(), b"new")
+            self.assertTrue(target.stat().st_mode & 0o111)
+
+    def test_portable_replaces_lib_source(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch) / "bundle"
+            old = root / "lib" / "rdpflow"
+            old.mkdir(parents=True)
+            (old / "old.txt").write_text("old")
+
+            archive = Path(scratch) / "pack.tar.gz"
+            with tarfile.open(archive, "w:gz") as tar:
+                payload = Path(scratch) / "payload" / "lib" / "rdpflow"
+                payload.mkdir(parents=True)
+                (payload / "new.txt").write_text("new")
+                tar.add(payload, arcname="rdpflow-0.3.7/lib/rdpflow")
+
+            plan = selfupdate.make_plan(self.asset, "portable", archive)
+            with patch.object(selfupdate, "portable_root", return_value=root):
+                # make_plan 在 patch 之外已把 target 定成真的便携根；这里直接重建方案。
+                plan = selfupdate.make_plan(self.asset, "portable", archive)
+                plan = selfupdate.UpdatePlan(
+                    plan.channel, plan.asset, plan.kind, plan.downloaded, target=root
+                )
+                selfupdate.execute(plan)
+            self.assertEqual((root / "lib" / "rdpflow" / "new.txt").read_text(), "new")
+            self.assertFalse((root / "lib" / "rdpflow" / "old.txt").exists())
+
+    def test_portable_rejects_unsafe_archive(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch) / "bundle"
+            archive = Path(scratch) / "evil.tar.gz"
+            with tarfile.open(archive, "w:gz") as tar:
+                payload = Path(scratch) / "lib" / "rdpflow"
+                payload.mkdir(parents=True, exist_ok=True)
+                (payload / "x").write_text("x")
+                tar.add(payload, arcname="../lib/rdpflow")
+            plan = selfupdate.UpdatePlan("portable", self.asset, "portable", archive, target=root)
+            with self.assertRaises(selfupdate.InstallError):
+                selfupdate.execute(plan)
+
+
+class RestartTests(unittest.TestCase):
+    def test_restart_launches_command_with_new_session(self):
+        asset, _ = make_asset()
+        plan = selfupdate.make_plan(asset, "source", Path("/tmp/pkg.whl"))
+        seen = []
+        selfupdate.restart(plan, launcher=lambda command, env: seen.append((command, env)))
+        self.assertEqual(len(seen), 1)
+        self.assertIn("rdpflow", seen[0][0])
+        self.assertIn("PYTHONPATH", seen[0][1])
+
+    def test_appimage_restart_launches_target(self):
+        asset, _ = make_asset()
+        plan = selfupdate.make_plan(asset, "appimage", Path("/tmp/new.AppImage"), appimage_path="/opt/RDPFlow.AppImage")
+        command, _ = selfupdate.restart_command(plan)
+        self.assertEqual(command, ["/opt/RDPFlow.AppImage"])
+
+
+if __name__ == "__main__":
+    unittest.main()

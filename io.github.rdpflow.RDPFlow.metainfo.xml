@@ -53,6 +53,11 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="0.3.8" date="2026-12-02">
+      <description>
+        <p>The update dialog now offers Update now: it downloads the installer matching the running distribution, installs it and restarts the app in the background, reporting progress on the diagnostics page.</p>
+      </description>
+    </release>
     <release version="0.3.7" date="2026-12-02">
       <description>
         <p>The session bar now attaches to the top edge of the RDP session window, centred and hidden until the pointer moves near the top. It works in windowed and fullscreen sessions, and slides away when the pointer leaves.</p>

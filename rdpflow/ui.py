@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import subprocess
+import tempfile
 import threading
 from dataclasses import replace
 from datetime import datetime
@@ -38,6 +39,7 @@ from .freerdp import (
 )
 from .keyring import KeyringError, PasswordKeyring
 from .i18n import _
+from . import selfupdate
 from .sessionbar import SessionBar, leave_fullscreen, session_bar_supported
 from .layout import primary_screen, window_default_size, window_min_size
 from .models import (
@@ -151,6 +153,7 @@ class RDPFlowWindow(Adw.ApplicationWindow):
         self._output_passwords: set[str] = set()
         # 检查更新：一次只允许一个在飞，结论缓存下来给诊断页复用。
         self._update_in_flight = False
+        self._install_in_flight = False
         self.last_release: Release | None = None
         self.release_dialog: Adw.MessageDialog | None = None
         self.update_state = _("尚未检查")
@@ -412,10 +415,10 @@ class RDPFlowWindow(Adw.ApplicationWindow):
         self.update_button.add_css_class("suggested-action")
         self.update_button.connect("clicked", lambda *_: self.check_for_updates())
         update_row.append(self.update_button)
-        self.release_button = Gtk.Button(label=_("打开发布页"))
+        self.release_button = Gtk.Button(label=_("立即更新"))
         self.release_button.add_css_class("flat")
         self.release_button.set_visible(False)
-        self.release_button.connect("clicked", lambda *_: self.open_release_page())
+        self.release_button.connect("clicked", lambda *_: self.start_update())
         update_row.append(self.release_button)
         update_card.append(update_row)
         page.append(update_card)
@@ -1302,17 +1305,22 @@ class RDPFlowWindow(Adw.ApplicationWindow):
             label.set_label(self.update_state)
         button = getattr(self, "update_button", None)
         if button is not None:
-            button.set_sensitive(not self._update_in_flight)
+            button.set_sensitive(not self._update_in_flight and not self._install_in_flight)
         release_button = getattr(self, "release_button", None)
         if release_button is not None:
-            release_button.set_visible(self.last_release is not None)
+            release_button.set_visible(
+                self.last_release is not None
+                and self.last_release.has_update
+                and not self._install_in_flight
+            )
+            release_button.set_sensitive(not self._install_in_flight)
 
     def present_release(self, release: Release, asset: Asset | None) -> None:
-        """有新版本时给一张确认框：打开发布页，或只关掉。
+        """有新版本时给一张确认框：立即更新，或只关掉。
 
         正文只放三行以内的结论：当前版本、建议下载的包、本次要点。发布说明原文
         常常整篇是各形态的安装命令，一屏 `flatpak install ...` 塞进模态框既读不完
-        也读不懂 —— 完整说明留在发布页，这里只负责让人决定「现在要不要去」。
+        也读不懂 —— 这里只负责让人决定「现在就更新，还是稍后」。
         """
         lines = [_("当前版本 {version}").format(version=release.current or __version__)]
         if asset is not None:
@@ -1341,19 +1349,108 @@ class RDPFlowWindow(Adw.ApplicationWindow):
                 items.append(Gtk.Label(label=f"• {line}", xalign=0, wrap=True))
             dialog.set_extra_child(items)
         dialog.add_response("later", _("稍后"))
-        dialog.add_response("open", _("打开发布页"))
-        dialog.set_response_appearance("open", Adw.ResponseAppearance.SUGGESTED)
-        dialog.set_default_response("open")
+        dialog.add_response("update", _("立即更新"))
+        dialog.set_response_appearance("update", Adw.ResponseAppearance.SUGGESTED)
+        dialog.set_default_response("update")
 
         def respond(_dialog: Adw.MessageDialog, response: str) -> None:
-            if response == "open":
-                self.open_release_page()
+            if response == "update":
+                self.start_update()
             _dialog.close()
 
         dialog.connect("response", respond)
         # 留一个引用：冒烟测试要程序化关掉它，否则截图里会压着一张模态框。
         self.release_dialog = dialog
         dialog.present()
+
+    def start_update(self) -> None:
+        """立即更新入口：锁定按钮，把下载/安装搬到后台线程。
+
+        没有可用资产时（当前渠道没匹配到安装包）退回发布页，让人自己挑。
+        """
+        if self._install_in_flight or self.last_release is None:
+            return
+        channel = detect_channel()
+        asset = self.last_release.asset_for(channel=channel)
+        if asset is None:
+            self.show_toast(_("没有找到适合当前系统的安装包，已打开发布页。"))
+            self.open_release_page()
+            return
+
+        self._install_in_flight = True
+        self.update_state = _("正在下载 {name}…").format(name=asset.name)
+        self._render_update_state()
+        self.append_log(_("开始更新：{name}").format(name=asset.name))
+        threading.Thread(
+            target=self._install_worker,
+            args=(asset, channel),
+            name="rdpflow-install",
+            daemon=True,
+        ).start()
+
+    def _install_worker(self, asset: Asset, channel: str) -> None:
+        """子线程体：下载 → 生成安装方案 → 执行 → 重启。只回结论，不碰控件。"""
+        try:
+            with tempfile.TemporaryDirectory(prefix="rdpflow-update-") as scratch:
+                def report(done: int, total: int) -> None:
+                    GLib.idle_add(self.update_progress, done, total)
+
+                downloaded = selfupdate.download(asset, scratch, progress=report)
+                plan = selfupdate.make_plan(asset, channel, downloaded)
+                GLib.idle_add(self._set_install_state, _("正在安装…"))
+                selfupdate.execute(plan)
+                if not plan.restarts_installer:
+                    selfupdate.restart(plan)
+            GLib.idle_add(self.install_finished, plan.kind)
+        except selfupdate.InstallError as error:
+            GLib.idle_add(self.install_failed, error.detail)
+        except Exception as error:  # noqa: BLE001 —— 线程里漏出的异常不该静默消失
+            GLib.idle_add(self.install_failed, str(error))
+
+    def _set_install_state(self, message: str) -> bool:
+        self.update_state = message
+        self._render_update_state()
+        return False
+
+    def update_progress(self, done: int, total: int) -> bool:
+        """下载进度回主线程。总量未知时只显示已下载字节。"""
+        if total:
+            percent = min(100, done * 100 // total)
+            self.update_state = _("正在下载 {percent}%").format(percent=percent)
+        else:
+            self.update_state = _("正在下载 {size}…").format(
+                size=self._format_bytes(done)
+            )
+        self._render_update_state()
+        return False
+
+    @staticmethod
+    def _format_bytes(size: int) -> str:
+        if size < 1024:
+            return f"{size} B"
+        if size < 1024 * 1024:
+            return f"{size / 1024:.0f} KB"
+        return f"{size / 1024 / 1024:.1f} MB"
+
+    def install_finished(self, kind: str) -> bool:
+        """安装并拉起新进程成功：提示后退出当前实例，让新版本接管。"""
+        self._install_in_flight = False
+        self.update_state = _("更新完成，正在重启…")
+        self._render_update_state()
+        self.append_log(_("更新完成，正在重启应用。"))
+        self.show_toast(_("更新完成，正在重启…"))
+        # Windows 安装包由 Inno Setup 自行拉起应用，这里只退出；其余渠道新进程已启动。
+        GLib.timeout_add(600, self.get_application().quit)
+        return False
+
+    def install_failed(self, message: str) -> bool:
+        """下载或安装失败：把状态恢复成可重试，并给出原因。"""
+        self._install_in_flight = False
+        self.update_state = _("更新失败：{message}").format(message=message)
+        self._render_update_state()
+        self.append_log(_("更新失败：{message}").format(message=message))
+        self.show_toast(_("更新失败：{message}").format(message=message))
+        return False
 
     def open_release_page(self) -> None:
         """用桌面默认浏览器打开发布页；没有图形浏览器时退回复制链接。"""

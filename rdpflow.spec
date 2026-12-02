@@ -4,7 +4,7 @@
 %{!?_metainfodir:%global _metainfodir %{_datadir}/metainfo}
 
 Name:           rdpflow
-Version:        0.3.7
+Version:        0.3.8
 # 构建号由 build-rpm.sh 通过 --define build_release=<n> 传入（RELEASE 环境变量），
 # 未传时回到 1。用自定义宏名而不是 rpm 内建的 release 宏：后者被 --define 时
 # 直接报「宏中存在空内容」，构建中断。
@@ -123,6 +123,10 @@ fi
 %{_metainfodir}/io.github.rdpflow.RDPFlow.metainfo.xml
 
 %changelog
+* Wed Dec 02 2026 RDPFlow contributors <yib0601@qq.com> - 0.3.8-1
+- Replace Open release page with Update now: download, install and restart in the background with progress on the diagnostics page.
+- Add selfupdate.py with streamed download verification, per-channel install plans and injectable download/execute/restart steps.
+
 * Wed Dec 02 2026 RDPFlow contributors <yib0601@qq.com> - 0.3.7-1
 - Attach the session bar to the RDP window's top edge, centred and shown only on hover, in both windowed and fullscreen sessions.
 - Follow the session window instead of a fixed screen position, and hide by moving the window offscreen to keep its XID stable.

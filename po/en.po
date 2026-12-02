@@ -854,6 +854,36 @@ msgstr "Recommended download: {name}"
 msgid "打开发布页"
 msgstr "Open release page"
 
+msgid "立即更新"
+msgstr "Update now"
+
+msgid "没有找到适合当前系统的安装包，已打开发布页。"
+msgstr "No package for this system was found; the release page has been opened."
+
+msgid "正在下载 {name}…"
+msgstr "Downloading {name}…"
+
+msgid "开始更新：{name}"
+msgstr "Starting update: {name}"
+
+msgid "正在安装…"
+msgstr "Installing…"
+
+msgid "正在下载 {percent}%"
+msgstr "Downloading {percent}%"
+
+msgid "正在下载 {size}…"
+msgstr "Downloading {size}…"
+
+msgid "更新完成，正在重启…"
+msgstr "Update complete, restarting…"
+
+msgid "更新完成，正在重启应用。"
+msgstr "Update complete, restarting the application."
+
+msgid "更新失败：{message}"
+msgstr "Update failed: {message}"
+
 msgid "无法打开浏览器（{error}），链接已复制"
 msgstr "Could not open a browser ({error}); the link was copied instead."
 

@@ -128,6 +128,12 @@ GitHub API 在没有 `User-Agent` 时直接回 403，所以请求头固定带项
   （不认 Windows 的 `-portable.zip`），源码运行只认 wheel。校验和与签名文件不参与推荐。
 - **线程模型**：查询在守护线程里跑，结果经 `GLib.idle_add` 回主线程，期间按钮置灰；
   网络不通、HTTP 非 200、返回体读不懂三档各给一句可执行文案。
+- **立即更新**：`selfupdate.py` 承接下载 → 安装 → 重启的整条链路，也走守护线程 +
+  `GLib.idle_add` 回进度。下载流式落盘并核对 `Content-Length`；安装方案由运行时渠道
+  决定：AppImage 原子替换自身（先复制到同目录暂存再 `os.replace`，规避跨分区 `EXDEV`）、
+  便携包解压后只覆盖 `lib/rdpflow`、deb/rpm/flatpak/wheel 调各自包管理器或 `pip`、
+  Windows 安装包交给 Inno Setup 静默安装并自行拉起应用。重启用 `start_new_session`
+  让新进程脱离当前进程组；下载器、执行器、启动器都可注入，整条链路无网络无 root 可单测。
 
 ### 分发形态：差异只收在一层里
 
@@ -166,7 +172,7 @@ AppImage 另走 `scripts/verify-appimage.sh` 在裸容器里验——开发机�
 | RD Gateway | 网关地址、端口、网关凭据，`type:auto` |
 | 证书策略 | `tofu` / `deny` / `ignore`，对应 FreeRDP `/cert:` |
 | 会话诊断 | 实时 FreeRDP 日志面板、一键复制、主动断开 |
-| 检查更新 | 菜单「检查更新」或诊断页的「软件更新」卡片，查 GitHub 最新 Release 并与当前版本比较；有新版本时按本次分发形态（AppImage / Flatpak / deb / rpm / 便携包 / Windows 安装包）推荐对应安装包，并可直接打开发布页。弹窗只给结论（当前版本、建议下载、至多三条更新要点），发布说明原文留在发布页。查询在后台线程里跑，失败只给一句原因，绝不阻塞窗口 |
+| 检查更新 | 菜单「检查更新」或诊断页的「软件更新」卡片，查 GitHub 最新 Release 并与当前版本比较；有新版本时弹窗只给结论（当前版本、建议下载、至多三条更新要点）。点「立即更新」后按本次分发形态（AppImage / Flatpak / deb / rpm / 便携包 / Windows 安装包）自动下载并安装对应安装包，完成后自动重启应用。下载 / 安装全程在后台线程里跑，进度回写诊断页，失败只给一句原因，绝不阻塞窗口 |
 | 自动重连 | 可选，最多 5 次重试 |
 | 界面语言 | 简体中文与英文，界面文案走 gettext；语言跟着系统 locale，`RDPFLOW_LANG=en` 可单独指定 |
 
@@ -419,10 +425,11 @@ Inno Setup 封成安装包。
 | `rdpflow/keyring.py` | libsecret 封装：把密码写进桌面密码库；密码库缺失时返回可读原因，由界面降级为「每次手动输入」 |
 | `rdpflow/freerdp.py` | FreeRDP 参数构建、子进程启动与生命周期管理 |
 | `rdpflow/update.py` | 检查更新：版本比较、按分发形态挑资产、三档网络失败；不依赖 GTK |
+| `rdpflow/selfupdate.py` | 立即更新：流式下载校验、按渠道生成安装方案、执行安装、拉起新进程；不依赖 GTK，下载/执行/重启皆可注入 |
 | `rdpflow/dialogs.py` | 连接编辑 / 密码 / 快速连接对话框 |
 | `rdpflow/ui.py` | 主窗口与 libadwaita 装配、会话状态与日志面板 |
 
-依赖方向：`ui` → `dialogs` → `models`；`ui` → `freerdp` / `store` / `keyring` / `update`
+依赖方向：`ui` → `dialogs` → `models`；`ui` → `freerdp` / `store` / `keyring` / `update` / `selfupdate`
 → `models`。`runtime` 是最底层的叶子模块（只依赖标准库），`freerdp` / `store` / `ui` /
 `__main__` 都向它要平台事实，彼此之间不互相问；`layout` 与 `i18n` 同样只向下依赖
 `runtime`，因此 `dialogs` 不必反过来 import 窗口模块。`models`、`runtime`、`update`、

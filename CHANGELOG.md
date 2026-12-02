@@ -3,6 +3,17 @@
 本文件格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.3.8] - 2026-12-02
+
+### Added
+
+- **「检查更新」弹窗改为立即更新**：原来的「打开发布页」按钮换成「立即更新」，
+  点击后自动下载对应发行包 → 安装 → 重启应用，全程在后台线程里跑、进度回写诊断页。
+  新增 `selfupdate.py` 承接整条链路：流式下载并核对长度、按运行时渠道生成安装方案
+  （AppImage 原子替换自身、便携包覆盖 `lib/rdpflow`、deb/rpm/flatpak/wheel 调包管理器、
+  Windows 安装包交给 Inno Setup 静默安装并自行拉起）、新进程脱离当前进程组后重启。
+  下载/执行/重启皆可注入，`tests/test_selfupdate.py` 在无网络无 root 下钉住每一步。
+
 ## [0.3.7] - 2026-12-02
 
 ### Changed
@@ -288,7 +299,8 @@
 - RPM 打包（`build-rpm.sh` + `rdpflow.spec`）。
 - 单元测试与 GTK 冒烟测试。
 
-[Unreleased]: https://github.com/yib0601/rdpflow/compare/v0.3.7...HEAD
+[Unreleased]: https://github.com/yib0601/rdpflow/compare/v0.3.8...HEAD
+[0.3.8]: https://github.com/yib0601/rdpflow/releases/tag/v0.3.8
 [0.3.7]: https://github.com/yib0601/rdpflow/releases/tag/v0.3.7
 [0.3.6]: https://github.com/yib0601/rdpflow/releases/tag/v0.3.6
 [0.3.5]: https://github.com/yib0601/rdpflow/releases/tag/v0.3.5
