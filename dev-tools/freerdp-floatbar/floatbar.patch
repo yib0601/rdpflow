@@ -1,6 +1,6 @@
 --- xf_floatbar.c.orig	2026-12-03 14:23:19.721933211 +0800
-+++ xf_floatbar.c	2026-12-03 20:17:44.577041717 +0800
-@@ -35,14 +35,25 @@
++++ xf_floatbar.c	2026-12-03 21:01:56.444092782 +0800
+@@ -35,14 +35,27 @@
  #include <freerdp/log.h>
  #define TAG CLIENT_TAG("x11")
  
@@ -27,13 +27,15 @@
 +#define FLOATBAR_COLOR_BORDER "RGB:D0/D7/DE"
 +#define FLOATBAR_COLOR_FOREGROUND "RGB:20/25/30"
 +/* Title baseline: centered vertically in the taller bar. */
-+#define FLOATBAR_TITLE_Y 30
-+/* Fixed-size font instead of the all-wildcard XLFD that resolved tiny. */
-+#define FLOATBAR_FONT "fixed"
++#define FLOATBAR_TITLE_Y 34
++/* RDPFlow custom: use a real sized font. "fixed" is ~12px and looks tiny in a
++ * 48px bar; liberation-sans 24pt is available on Fedora (both local and remote). */
++#define FLOATBAR_FONT "-misc-liberation sans-bold-r-normal--24-*-*-*-*-*-*-*"
++#define FLOATBAR_FONT_FALLBACK "fixed"
  
  #define XF_FLOATBAR_FLAG_POSITION_MASK 0x00C0
  #define XF_FLOATBAR_FLAG_POSITION_LEFT 0x0040
-@@ -202,6 +213,18 @@
+@@ -202,6 +215,18 @@
  	if (status != 1)
  		return FALSE;
  
@@ -52,7 +54,7 @@
  	switch (floatbar->flags & XF_FLOATBAR_FLAG_POSITION_MASK)
  	{
  		case XF_FLOATBAR_FLAG_POSITION_LEFT:
-@@ -209,11 +232,11 @@
+@@ -209,11 +234,11 @@
  			break;
  
  		case XF_FLOATBAR_FLAG_POSITION_RIGHT:
@@ -66,7 +68,7 @@
  			break;
  	}
  
-@@ -227,9 +250,10 @@
+@@ -227,9 +252,10 @@
  		floatbar->y = -FLOATBAR_HEIGHT + 1;
  
  	floatbar->handle = LogDynAndXCreateWindow(
@@ -79,7 +81,7 @@
  	floatbar->height = FLOATBAR_HEIGHT;
  	floatbar->mode = XF_FLOATBAR_MODE_NONE;
  	floatbar->buttons[0] = xf_floatbar_new_button(floatbar, XF_FLOATBAR_BUTTON_CLOSE);
-@@ -381,7 +405,7 @@
+@@ -381,11 +407,18 @@
  		char** missingList = nullptr;
  		int missingCount = 0;
  		char* defString = nullptr;
@@ -88,12 +90,32 @@
  		                                   &missingList, &missingCount, &defString);
  
  		if (floatbar->fontSet == nullptr)
-@@ -484,12 +508,12 @@
- 	const int fx = floatbar->width / 2 - (int)len * 2;
+ 		{
++			/* RDPFlow custom: fall back to core "fixed" if the sized font is absent. */
++			floatbar->fontSet = XCreateFontSet(floatbar->xfc->display, FLOATBAR_FONT_FALLBACK,
++			                                   &missingList, &missingCount, &defString);
++		}
++
++		if (floatbar->fontSet == nullptr)
++		{
+ 			WLog_ERR(TAG, "Failed to create fontset");
+ 		}
+ 		XFreeStringList(missingList);
+@@ -481,15 +514,20 @@
+ 	                        xf_floatbar_get_color(floatbar, FLOATBAR_COLOR_FOREGROUND));
+ 
+ 	WINPR_ASSERT(len <= INT32_MAX / 2);
+-	const int fx = floatbar->width / 2 - (int)len * 2;
++	int fx = floatbar->width / 2 - (int)len * 2;  /* fallback approximation */
  	if (floatbar->fontSet != nullptr)
  	{
 -		XmbDrawString(display, floatbar->handle, floatbar->fontSet, gc, fx, 15, floatbar->title,
 -		              (int)len);
++		/* RDPFlow custom: center title by real font metrics, not len*2. */
++		XRectangle ink = WINPR_C_ARRAY_INIT;
++		XRectangle logical = WINPR_C_ARRAY_INIT;
++		if (XmbTextExtents(floatbar->fontSet, floatbar->title, (int)len, &ink, &logical))
++			fx = floatbar->width / 2 - logical.width / 2;
 +		XmbDrawString(display, floatbar->handle, floatbar->fontSet, gc, fx, FLOATBAR_TITLE_Y,
 +		              floatbar->title, (int)len);
  	}
@@ -104,7 +126,7 @@
  	}
  	LogDynAndXFreeGC(floatbar->xfc->log, display, gc);
  	LogDynAndXFreeGC(floatbar->xfc->log, display, shape_gc);
-@@ -598,7 +622,7 @@
+@@ -598,7 +636,7 @@
  	}
  
  	pattern = XCreateBitmapFromData(xfc->display, button->handle, (const char*)bits,
@@ -113,7 +135,7 @@
  
  	if (!(button->focus))
  		LogDynAndXSetForeground(floatbar->xfc->log, xfc->display, gc,
-@@ -609,8 +633,8 @@
+@@ -609,8 +647,8 @@
  
  	LogDynAndXSetBackground(xfc->log, xfc->display, gc,
  	                        xf_floatbar_get_color(floatbar, FLOATBAR_COLOR_FOREGROUND));

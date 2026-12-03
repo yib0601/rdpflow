@@ -18,6 +18,19 @@ XGrabPointer 抓走指针导致按钮点不到）。原生 floatbar 的尺寸/�
 - 字体：固定 "fixed"（Xwayland core font 只有它，DejaVu XLFD 会 XCreateFontSet 失败）
 - 标题基线 y=15 → 30（配合加高）
 
+## 标题字太小：不要用 "fixed" 字体
+Xwayland 的 core "fixed" 字体只有约 12px，放在 48px 高的条里非常小。改用
+`-misc-liberation sans-bold-r-normal--24-*-*-*-*-*-*-*`（Fedora 上有），并保留
+`FLOATBAR_FONT_FALLBACK "fixed"` 兜底。标题居中用 `XmbTextExtents` 按真实字宽算，
+不要用源码原来的 `width/2 - len*2`（那是每字符 4px 的粗暴近似，大字体下严重偏左）。
+基线 `FLOATBAR_TITLE_Y` 配合 24pt 调到 34。
+
+## 关窗必须彻底退出
+rdpflow 是 Adw 单实例应用，GTK 默认关窗后常驻后台。这样下次从菜单打开只是唤醒
+旧进程，而旧进程缓存着启动时的 FreeRDP 路径——如果它是改 wrapper 之前启动的，
+就一直用系统 xfreerdp（蓝色小条）。`RDPFlowApplication.do_activate` 给窗口连
+`close-request`，关闭时 `destroy()` + `quit()`，保证下次是全新实例重新解析。
+
 ## 图标花屏：xbm 尺寸必须匹配
 把 `FLOATBAR_BUTTON_WIDTH` 从 24 放大到 40 后，两端图标会花屏。原因：
 `XCreateBitmapFromData()` 按 `FLOATBAR_BUTTON_WIDTH` 解析 xbm 位图数据，但内置

@@ -3,6 +3,17 @@
 本文件格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.3.16-dev] - 2026-12-03
+
+### Fixed
+
+- **连接栏标题字太小**：定制 floatbar 用 X core "fixed" 字体（约 12px），在 48px
+  高的条里几乎看不清。改用 liberation-sans 24pt（带 fixed 兜底），标题居中改用
+  `XmbTextExtents` 按真实字宽算，不再用 `len*2` 近似。
+- **点关闭没彻底退出**：Adw 单实例应用默认关窗后常驻后台，导致下次从菜单打开
+  只是唤醒旧进程、缓存着旧的 FreeRDP 路径（系统 xfreerdp、蓝色小条）。窗口
+  `close-request` 现在 `quit()`，下次启动是全新实例重新解析。
+
 ## [0.3.15-dev] - 2026-12-03
 
 ### Changed

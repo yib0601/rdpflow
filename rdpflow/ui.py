@@ -113,7 +113,16 @@ class RDPFlowApplication(Adw.Application):
         if window is None:
             window = RDPFlowWindow(self)
             self.add_window(window)
+            # 关掉窗口就退出应用，而不是留在后台常驻（单实例应用默认会常驻，
+            # 导致"点了关闭再打开还是旧进程"，缓存着旧的 FreeRDP 可执行文件）。
+            window.connect("close-request", self._on_window_close_request)
         window.present()
+
+    def _on_window_close_request(self, window: Gtk.Window) -> bool:
+        """最后一个窗口关闭时退出进程，保证下次是全新实例重新解析 FreeRDP。"""
+        window.destroy()
+        self.quit()
+        return True
 
 
 class RDPFlowWindow(Adw.ApplicationWindow):
