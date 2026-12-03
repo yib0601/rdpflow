@@ -1,0 +1,54 @@
+--- xf_floatbar.c.orig	2026-12-03 14:23:19.721933211 +0800
++++ xf_floatbar.c	2026-12-03 14:29:40.695243986 +0800
+@@ -35,14 +35,19 @@
+ #include <freerdp/log.h>
+ #define TAG CLIENT_TAG("x11")
+ 
+-#define FLOATBAR_HEIGHT 26
+-#define FLOATBAR_DEFAULT_WIDTH 576
+-#define FLOATBAR_MIN_WIDTH 200
++/* RDPFlow custom: light flat oversized floatbar (mstsc-like). */
++#define FLOATBAR_HEIGHT 48
++#define FLOATBAR_DEFAULT_WIDTH 720
++#define FLOATBAR_MIN_WIDTH 320
+ #define FLOATBAR_BORDER 24
+-#define FLOATBAR_BUTTON_WIDTH 24
+-#define FLOATBAR_COLOR_BACKGROUND "RGB:31/6c/a9"
+-#define FLOATBAR_COLOR_BORDER "RGB:75/9a/c8"
+-#define FLOATBAR_COLOR_FOREGROUND "RGB:FF/FF/FF"
++#define FLOATBAR_BUTTON_WIDTH 40
++#define FLOATBAR_COLOR_BACKGROUND "RGB:F5/F7/FA"
++#define FLOATBAR_COLOR_BORDER "RGB:D0/D7/DE"
++#define FLOATBAR_COLOR_FOREGROUND "RGB:20/25/30"
++/* Title baseline: centered vertically in the taller bar. */
++#define FLOATBAR_TITLE_Y 30
++/* Fixed-size font instead of the all-wildcard XLFD that resolved tiny. */
++#define FLOATBAR_FONT "fixed"
+ 
+ #define XF_FLOATBAR_FLAG_POSITION_MASK 0x00C0
+ #define XF_FLOATBAR_FLAG_POSITION_LEFT 0x0040
+@@ -381,7 +386,7 @@
+ 		char** missingList = nullptr;
+ 		int missingCount = 0;
+ 		char* defString = nullptr;
+-		floatbar->fontSet = XCreateFontSet(floatbar->xfc->display, "-*-*-*-*-*-*-*-*-*-*-*-*-*-*",
++		floatbar->fontSet = XCreateFontSet(floatbar->xfc->display, FLOATBAR_FONT,
+ 		                                   &missingList, &missingCount, &defString);
+ 
+ 		if (floatbar->fontSet == nullptr)
+@@ -484,12 +489,12 @@
+ 	const int fx = floatbar->width / 2 - (int)len * 2;
+ 	if (floatbar->fontSet != nullptr)
+ 	{
+-		XmbDrawString(display, floatbar->handle, floatbar->fontSet, gc, fx, 15, floatbar->title,
+-		              (int)len);
++		XmbDrawString(display, floatbar->handle, floatbar->fontSet, gc, fx, FLOATBAR_TITLE_Y,
++		              floatbar->title, (int)len);
+ 	}
+ 	else
+ 	{
+-		XDrawString(display, floatbar->handle, gc, fx, 15, floatbar->title, (int)len);
++		XDrawString(display, floatbar->handle, gc, fx, FLOATBAR_TITLE_Y, floatbar->title, (int)len);
+ 	}
+ 	LogDynAndXFreeGC(floatbar->xfc->log, display, gc);
+ 	LogDynAndXFreeGC(floatbar->xfc->log, display, shape_gc);
