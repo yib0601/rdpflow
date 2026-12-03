@@ -1,6 +1,6 @@
 --- xf_floatbar.c.orig	2026-12-03 14:23:19.721933211 +0800
-+++ xf_floatbar.c	2026-12-03 16:17:29.582407279 +0800
-@@ -35,14 +35,21 @@
++++ xf_floatbar.c	2026-12-03 20:17:44.577041717 +0800
+@@ -35,14 +35,25 @@
  #include <freerdp/log.h>
  #define TAG CLIENT_TAG("x11")
  
@@ -19,6 +19,10 @@
 -#define FLOATBAR_COLOR_BORDER "RGB:75/9a/c8"
 -#define FLOATBAR_COLOR_FOREGROUND "RGB:FF/FF/FF"
 +#define FLOATBAR_BUTTON_WIDTH 40
++/* RDPFlow custom: xbm icon data is 24x24. Drawing it at BUTTON_WIDTH (40)
++ * over-reads the bitmap and garbles the icons; draw at true size and center. */
++#define FLOATBAR_ICON_SIZE 24
++#define FLOATBAR_ICON_OFFSET ((FLOATBAR_BUTTON_WIDTH - FLOATBAR_ICON_SIZE) / 2)
 +#define FLOATBAR_COLOR_BACKGROUND "RGB:F5/F7/FA"
 +#define FLOATBAR_COLOR_BORDER "RGB:D0/D7/DE"
 +#define FLOATBAR_COLOR_FOREGROUND "RGB:20/25/30"
@@ -29,7 +33,7 @@
  
  #define XF_FLOATBAR_FLAG_POSITION_MASK 0x00C0
  #define XF_FLOATBAR_FLAG_POSITION_LEFT 0x0040
-@@ -202,6 +209,18 @@
+@@ -202,6 +213,18 @@
  	if (status != 1)
  		return FALSE;
  
@@ -48,7 +52,7 @@
  	switch (floatbar->flags & XF_FLOATBAR_FLAG_POSITION_MASK)
  	{
  		case XF_FLOATBAR_FLAG_POSITION_LEFT:
-@@ -209,11 +228,11 @@
+@@ -209,11 +232,11 @@
  			break;
  
  		case XF_FLOATBAR_FLAG_POSITION_RIGHT:
@@ -62,7 +66,7 @@
  			break;
  	}
  
-@@ -227,9 +246,10 @@
+@@ -227,9 +250,10 @@
  		floatbar->y = -FLOATBAR_HEIGHT + 1;
  
  	floatbar->handle = LogDynAndXCreateWindow(
@@ -75,7 +79,7 @@
  	floatbar->height = FLOATBAR_HEIGHT;
  	floatbar->mode = XF_FLOATBAR_MODE_NONE;
  	floatbar->buttons[0] = xf_floatbar_new_button(floatbar, XF_FLOATBAR_BUTTON_CLOSE);
-@@ -381,7 +401,7 @@
+@@ -381,7 +405,7 @@
  		char** missingList = nullptr;
  		int missingCount = 0;
  		char* defString = nullptr;
@@ -84,7 +88,7 @@
  		                                   &missingList, &missingCount, &defString);
  
  		if (floatbar->fontSet == nullptr)
-@@ -484,12 +504,12 @@
+@@ -484,12 +508,12 @@
  	const int fx = floatbar->width / 2 - (int)len * 2;
  	if (floatbar->fontSet != nullptr)
  	{
@@ -100,3 +104,23 @@
  	}
  	LogDynAndXFreeGC(floatbar->xfc->log, display, gc);
  	LogDynAndXFreeGC(floatbar->xfc->log, display, shape_gc);
+@@ -598,7 +622,7 @@
+ 	}
+ 
+ 	pattern = XCreateBitmapFromData(xfc->display, button->handle, (const char*)bits,
+-	                                FLOATBAR_BUTTON_WIDTH, FLOATBAR_BUTTON_WIDTH);
++	                                FLOATBAR_ICON_SIZE, FLOATBAR_ICON_SIZE);
+ 
+ 	if (!(button->focus))
+ 		LogDynAndXSetForeground(floatbar->xfc->log, xfc->display, gc,
+@@ -609,8 +633,8 @@
+ 
+ 	LogDynAndXSetBackground(xfc->log, xfc->display, gc,
+ 	                        xf_floatbar_get_color(floatbar, FLOATBAR_COLOR_FOREGROUND));
+-	XCopyPlane(xfc->display, pattern, button->handle, gc, 0, 0, FLOATBAR_BUTTON_WIDTH,
+-	           FLOATBAR_BUTTON_WIDTH, 0, 0, 1);
++	XCopyPlane(xfc->display, pattern, button->handle, gc, 0, 0, FLOATBAR_ICON_SIZE,
++	           FLOATBAR_ICON_SIZE, FLOATBAR_ICON_OFFSET, FLOATBAR_ICON_OFFSET, 1);
+ 	LogDynAndXFreePixmap(xfc->log, xfc->display, pattern);
+ 	LogDynAndXFreeGC(xfc->log, xfc->display, gc);
+ }

@@ -18,6 +18,13 @@ XGrabPointer 抓走指针导致按钮点不到）。原生 floatbar 的尺寸/�
 - 字体：固定 "fixed"（Xwayland core font 只有它，DejaVu XLFD 会 XCreateFontSet 失败）
 - 标题基线 y=15 → 30（配合加高）
 
+## 图标花屏：xbm 尺寸必须匹配
+把 `FLOATBAR_BUTTON_WIDTH` 从 24 放大到 40 后，两端图标会花屏。原因：
+`XCreateBitmapFromData()` 按 `FLOATBAR_BUTTON_WIDTH` 解析 xbm 位图数据，但内置
+xbm 是 24×24，按 40 读会越界读内存。修复：新增 `FLOATBAR_ICON_SIZE=24`，图标按
+真实 24×24 绘制，用 `FLOATBAR_ICON_OFFSET=(40-24)/2=8` 居中放进 40 按钮。
+`XCreateBitmapFromData` 和 `XCopyPlane` 两处都要用 ICON_SIZE，目标坐标用 OFFSET。
+
 ## 必须开 WITH_CAIRO=ON
 rdpflow 的默认画质档位下发 `/smart-sizing:on`（客户端智能缩放）。如果定制版
 编译时没有 cairo（`WITH_CAIRO=OFF`，这是 FreeRDP 的默认值），窗口模式连真
