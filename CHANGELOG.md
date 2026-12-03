@@ -3,6 +3,15 @@
 本文件格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.3.17-dev] - 2026-12-03
+
+### Changed
+
+- **连接栏尺寸/字体自适应系统 DPI**：所有度量（宽度/高度/按钮/边框/图标/字体/
+  基线）从 `Xft.dpi` 推算，`dpi_scale = Xft.dpi / 96`。高 DPI 屏（192dpi，
+  GNOME 缩放 2）整条和字号自动翻倍，不再写死像素。此前高分屏上整条比系统 UI
+  小一半。改用 `XGetDefault(display, "Xft", "dpi")`（纯 Xlib，无需 Xft 库）。
+
 ## [0.3.16-dev] - 2026-12-03
 
 ### Fixed

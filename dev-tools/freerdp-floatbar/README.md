@@ -18,6 +18,15 @@ XGrabPointer 抓走指针导致按钮点不到）。原生 floatbar 的尺寸/�
 - 字体：固定 "fixed"（Xwayland core font 只有它，DejaVu XLFD 会 XCreateFontSet 失败）
 - 标题基线 y=15 → 30（配合加高）
 
+## 尺寸/字体自适应系统 DPI
+所有尺寸（`bar_width`/`height`/按钮/边框/图标/字体/基线）都从 `Xft.dpi` 推算，
+不写死像素。`create_floatbar()` 用 `XGetDefault(display, "Xft", "dpi")` 读资源
+（纯 Xlib，无需链接 Xft），`dpi_scale = dpi / 96`：
+- 96dpi（1x）→ bar 1600×72，字体约 32px
+- 192dpi（2x，高分屏/GNOME 缩放 2）→ 所有尺寸自动翻倍
+
+此前把尺寸/字号写成固定像素，高分屏上整条显得比系统 UI 小一半。
+
 ## 标题字太小：不要用 "fixed" 字体
 Xwayland 的 core "fixed" 字体只有约 12px，放在 48px 高的条里非常小。改用
 `-misc-liberation sans-bold-r-normal--24-*-*-*-*-*-*-*`（Fedora 上有），并保留

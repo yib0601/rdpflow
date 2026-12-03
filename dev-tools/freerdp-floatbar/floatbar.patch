@@ -1,41 +1,58 @@
 --- xf_floatbar.c.orig	2026-12-03 14:23:19.721933211 +0800
-+++ xf_floatbar.c	2026-12-03 21:01:56.444092782 +0800
-@@ -35,14 +35,27 @@
++++ xf_floatbar.c	2026-12-03 21:12:09.917411447 +0800
+@@ -35,14 +35,21 @@
  #include <freerdp/log.h>
  #define TAG CLIENT_TAG("x11")
  
 -#define FLOATBAR_HEIGHT 26
 -#define FLOATBAR_DEFAULT_WIDTH 576
 -#define FLOATBAR_MIN_WIDTH 200
-+/* RDPFlow custom: light flat oversized floatbar (mstsc-like). */
-+#define FLOATBAR_HEIGHT 48
-+#define FLOATBAR_DEFAULT_WIDTH 720
-+#define FLOATBAR_MAX_WIDTH 1600
-+#define FLOATBAR_MIN_WIDTH 320
-+#define FLOATBAR_SIDE_MARGIN 120
- #define FLOATBAR_BORDER 24
+-#define FLOATBAR_BORDER 24
 -#define FLOATBAR_BUTTON_WIDTH 24
 -#define FLOATBAR_COLOR_BACKGROUND "RGB:31/6c/a9"
 -#define FLOATBAR_COLOR_BORDER "RGB:75/9a/c8"
 -#define FLOATBAR_COLOR_FOREGROUND "RGB:FF/FF/FF"
-+#define FLOATBAR_BUTTON_WIDTH 40
-+/* RDPFlow custom: xbm icon data is 24x24. Drawing it at BUTTON_WIDTH (40)
-+ * over-reads the bitmap and garbles the icons; draw at true size and center. */
-+#define FLOATBAR_ICON_SIZE 24
-+#define FLOATBAR_ICON_OFFSET ((FLOATBAR_BUTTON_WIDTH - FLOATBAR_ICON_SIZE) / 2)
++/* RDPFlow custom: light flat oversized floatbar (mstsc-like).
++ * All metrics are derived from the session width at runtime (see create_floatbar),
++ * not fixed pixels, so the bar and its font scale with the remote desktop. */
++#define FLOATBAR_DEFAULT_WIDTH 720
++#define FLOATBAR_MAX_WIDTH 1600
++#define FLOATBAR_MIN_WIDTH 320
++#define FLOATBAR_SIDE_MARGIN 120
++#define FLOATBAR_MIN_HEIGHT 36
++#define FLOATBAR_MAX_HEIGHT 72
 +#define FLOATBAR_COLOR_BACKGROUND "RGB:F5/F7/FA"
 +#define FLOATBAR_COLOR_BORDER "RGB:D0/D7/DE"
 +#define FLOATBAR_COLOR_FOREGROUND "RGB:20/25/30"
-+/* Title baseline: centered vertically in the taller bar. */
-+#define FLOATBAR_TITLE_Y 34
-+/* RDPFlow custom: use a real sized font. "fixed" is ~12px and looks tiny in a
-+ * 48px bar; liberation-sans 24pt is available on Fedora (both local and remote). */
-+#define FLOATBAR_FONT "-misc-liberation sans-bold-r-normal--24-*-*-*-*-*-*-*"
++/* Font XLFD with a %d placeholder for the pixel size, filled at runtime. */
++#define FLOATBAR_FONT_FMT "-misc-liberation sans-bold-r-normal--%d-*-*-*-*-*-*-*"
 +#define FLOATBAR_FONT_FALLBACK "fixed"
  
  #define XF_FLOATBAR_FLAG_POSITION_MASK 0x00C0
  #define XF_FLOATBAR_FLAG_POSITION_LEFT 0x0040
-@@ -202,6 +215,18 @@
+@@ -77,6 +84,12 @@
+ 	int y;
+ 	int width;
+ 	int height;
++	/* RDPFlow custom: adaptive metrics derived from session width. */
++	int btn_width;
++	int border;
++	int icon_offset;
++	int icon_size;
++	int title_y;
+ 	int mode;
+ 	int last_motion_x_root;
+ 	int last_motion_y_root;
+@@ -166,7 +179,7 @@
+ 	if (!floatbar->locked)
+ 	{
+ 		if ((floatbar->mode == XF_FLOATBAR_MODE_NONE) && (floatbar->last_motion_y_root > 10) &&
+-		    (floatbar->y > (FLOATBAR_HEIGHT * -1)))
++		    (floatbar->y > (floatbar->height * -1)))
+ 		{
+ 			floatbar->y = floatbar->y - 1;
+ 			LogDynAndXMoveWindow(xfc->log, xfc->display, floatbar->handle, floatbar->x,
+@@ -202,6 +215,64 @@
  	if (status != 1)
  		return FALSE;
  
@@ -43,18 +60,64 @@
 +	 * attr.width is the xfreerdp session window width (xf_floatbar_new receives
 +	 * window->handle), so the bar scales with the remote desktop instead of
 +	 * staying a fixed 720px on every screen. */
-+	int bar_width = (int)attr.width - 2 * FLOATBAR_SIDE_MARGIN;
-+	if (bar_width > FLOATBAR_MAX_WIDTH)
-+		bar_width = FLOATBAR_MAX_WIDTH;
-+	if (bar_width < FLOATBAR_MIN_WIDTH)
-+		bar_width = FLOATBAR_MIN_WIDTH;
++	/* RDPFlow custom: read system DPI first (Xft.dpi resource, 96 = 1x).
++	 * XGetDefault is plain Xlib and needs no Xft linkage. */
++	double fbp_dpi_scale = 1.0;
++	const char* fbp_dpi = XGetDefault(xfc->display, "Xft", "dpi");
++	if (fbp_dpi != nullptr)
++	{
++		double d = atof(fbp_dpi);
++		if (d > 0.0)
++			fbp_dpi_scale = d / 96.0;
++	}
++
++	int bar_width = (int)attr.width - (int)(2 * FLOATBAR_SIDE_MARGIN * fbp_dpi_scale);
++	if (bar_width > (int)(FLOATBAR_MAX_WIDTH * fbp_dpi_scale))
++		bar_width = (int)(FLOATBAR_MAX_WIDTH * fbp_dpi_scale);
++	if (bar_width < (int)(FLOATBAR_MIN_WIDTH * fbp_dpi_scale))
++		bar_width = (int)(FLOATBAR_MIN_WIDTH * fbp_dpi_scale);
 +	if (bar_width > (int)attr.width)
 +		bar_width = (int)attr.width;
++
++	/* RDPFlow custom: derive all vertical metrics from the same DPI scale so the
++	 * whole bar and its font track the display scaling factor. */
++	double dpi_scale = fbp_dpi_scale;
++
++	int bar_height = (int)(bar_width * 5 / 100 * dpi_scale);   /* ~5% of width, DPI-scaled */
++	if (bar_height < (int)(FLOATBAR_MIN_HEIGHT * dpi_scale))
++		bar_height = (int)(FLOATBAR_MIN_HEIGHT * dpi_scale);
++	if (bar_height > (int)(FLOATBAR_MAX_HEIGHT * dpi_scale))
++		bar_height = (int)(FLOATBAR_MAX_HEIGHT * dpi_scale);
++	floatbar->height = bar_height;
++	floatbar->btn_width = (int)((bar_height - 8) * dpi_scale);
++	floatbar->border = (int)(bar_height / 2);
++	floatbar->icon_size = (int)(floatbar->btn_width * 6 / 10);
++	floatbar->icon_offset = (floatbar->btn_width - floatbar->icon_size) / 2;
++	floatbar->title_y = (int)(bar_height * 7 / 10);
++
++	/* RDPFlow custom: build the font XLFD with a size derived from bar height,
++	 * so the title scales with the bar. Fall back to core "fixed" if absent. */
++	{
++		char** missingList = nullptr;
++		int missingCount = 0;
++		char* defString = nullptr;
++		int font_px = bar_height * 45 / 100;
++		char font_name[256] = { 0 };
++		snprintf(font_name, sizeof(font_name), FLOATBAR_FONT_FMT, font_px);
++		floatbar->fontSet = XCreateFontSet(xfc->display, font_name, &missingList, &missingCount,
++		                                   &defString);
++		if (floatbar->fontSet == nullptr)
++			floatbar->fontSet = XCreateFontSet(xfc->display, FLOATBAR_FONT_FALLBACK, &missingList,
++			                                   &missingCount, &defString);
++		if (floatbar->fontSet == nullptr)
++			WLog_ERR(TAG, "Failed to create fontset");
++		XFreeStringList(missingList);
++	}
 +
  	switch (floatbar->flags & XF_FLOATBAR_FLAG_POSITION_MASK)
  	{
  		case XF_FLOATBAR_FLAG_POSITION_LEFT:
-@@ -209,11 +234,11 @@
+@@ -209,11 +280,11 @@
  			break;
  
  		case XF_FLOATBAR_FLAG_POSITION_RIGHT:
@@ -68,40 +131,110 @@
  			break;
  	}
  
-@@ -227,9 +252,10 @@
- 		floatbar->y = -FLOATBAR_HEIGHT + 1;
+@@ -224,13 +295,14 @@
+ 	floatbar->y = 0;
+ 
+ 	if (((floatbar->flags & 0x0004) == 0) && !floatbar->locked)
+-		floatbar->y = -FLOATBAR_HEIGHT + 1;
++		floatbar->y = -floatbar->height + 1;
  
  	floatbar->handle = LogDynAndXCreateWindow(
 -	    xfc->log, xfc->display, floatbar->root_window, floatbar->x, 0, FLOATBAR_DEFAULT_WIDTH,
+-	    FLOATBAR_HEIGHT, 0, CopyFromParent, InputOutput, CopyFromParent, 0, nullptr);
+-	floatbar->width = FLOATBAR_DEFAULT_WIDTH;
+-	floatbar->height = FLOATBAR_HEIGHT;
 +	    xfc->log, xfc->display, floatbar->root_window, floatbar->x, 0,
 +	    WINPR_ASSERTING_INT_CAST(uint32_t, bar_width),
- 	    FLOATBAR_HEIGHT, 0, CopyFromParent, InputOutput, CopyFromParent, 0, nullptr);
--	floatbar->width = FLOATBAR_DEFAULT_WIDTH;
++	    WINPR_ASSERTING_INT_CAST(uint32_t, bar_height), 0, CopyFromParent, InputOutput,
++	    CopyFromParent, 0, nullptr);
 +	floatbar->width = bar_width;
- 	floatbar->height = FLOATBAR_HEIGHT;
  	floatbar->mode = XF_FLOATBAR_MODE_NONE;
  	floatbar->buttons[0] = xf_floatbar_new_button(floatbar, XF_FLOATBAR_BUTTON_CLOSE);
-@@ -381,11 +407,18 @@
- 		char** missingList = nullptr;
- 		int missingCount = 0;
- 		char* defString = nullptr;
--		floatbar->fontSet = XCreateFontSet(floatbar->xfc->display, "-*-*-*-*-*-*-*-*-*-*-*-*-*-*",
-+		floatbar->fontSet = XCreateFontSet(floatbar->xfc->display, FLOATBAR_FONT,
- 		                                   &missingList, &missingCount, &defString);
+ 	floatbar->buttons[1] = xf_floatbar_new_button(floatbar, XF_FLOATBAR_BUTTON_RESTORE);
+@@ -281,7 +353,7 @@
  
- 		if (floatbar->fontSet == nullptr)
- 		{
-+			/* RDPFlow custom: fall back to core "fixed" if the sized font is absent. */
-+			floatbar->fontSet = XCreateFontSet(floatbar->xfc->display, FLOATBAR_FONT_FALLBACK,
-+			                                   &missingList, &missingCount, &defString);
-+		}
-+
-+		if (floatbar->fontSet == nullptr)
-+		{
- 			WLog_ERR(TAG, "Failed to create fontset");
- 		}
- 		XFreeStringList(missingList);
-@@ -481,15 +514,20 @@
+ 		/* If default is hidden (and not sticky) don't show on fullscreen state changes */
+ 		if (((floatbar->flags & 0x0004) == 0) && !floatbar->locked)
+-			floatbar->y = -FLOATBAR_HEIGHT + 1;
++			floatbar->y = -floatbar->height + 1;
+ 
+ 		xf_floatbar_hide_and_show(floatbar);
+ 	}
+@@ -309,22 +381,22 @@
+ 	switch (type)
+ 	{
+ 		case XF_FLOATBAR_BUTTON_CLOSE:
+-			button->x = floatbar->width - FLOATBAR_BORDER - FLOATBAR_BUTTON_WIDTH * type;
++			button->x = floatbar->width - floatbar->border - floatbar->btn_width * type;
+ 			button->onclick = xf_floatbar_button_onclick_close;
+ 			break;
+ 
+ 		case XF_FLOATBAR_BUTTON_RESTORE:
+-			button->x = floatbar->width - FLOATBAR_BORDER - FLOATBAR_BUTTON_WIDTH * type;
++			button->x = floatbar->width - floatbar->border - floatbar->btn_width * type;
+ 			button->onclick = xf_floatbar_button_onclick_restore;
+ 			break;
+ 
+ 		case XF_FLOATBAR_BUTTON_MINIMIZE:
+-			button->x = floatbar->width - FLOATBAR_BORDER - FLOATBAR_BUTTON_WIDTH * type;
++			button->x = floatbar->width - floatbar->border - floatbar->btn_width * type;
+ 			button->onclick = xf_floatbar_button_onclick_minimize;
+ 			break;
+ 
+ 		case XF_FLOATBAR_BUTTON_LOCKED:
+-			button->x = FLOATBAR_BORDER;
++			button->x = floatbar->border;
+ 			button->onclick = xf_floatbar_button_onclick_locked;
+ 			break;
+ 
+@@ -336,7 +408,7 @@
+ 	button->focus = FALSE;
+ 	button->handle =
+ 	    LogDynAndXCreateWindow(floatbar->xfc->log, floatbar->xfc->display, floatbar->handle,
+-	                           button->x, 0, FLOATBAR_BUTTON_WIDTH, FLOATBAR_BUTTON_WIDTH, 0,
++	                           button->x, 0, floatbar->btn_width, floatbar->btn_width, 0,
+ 	                           CopyFromParent, InputOutput, CopyFromParent, 0, nullptr);
+ 	LogDynAndXSelectInput(floatbar->xfc->log, floatbar->xfc->display, button->handle,
+ 	                      ExposureMask | ButtonPressMask | ButtonReleaseMask | FocusChangeMask |
+@@ -376,20 +448,8 @@
+ 	floatbar->xfc = xfc;
+ 	floatbar->locked = (flags & 0x0002) != 0;
+ 	xf_floatbar_toggle_fullscreen(floatbar, FALSE);
+-
+-	{
+-		char** missingList = nullptr;
+-		int missingCount = 0;
+-		char* defString = nullptr;
+-		floatbar->fontSet = XCreateFontSet(floatbar->xfc->display, "-*-*-*-*-*-*-*-*-*-*-*-*-*-*",
+-		                                   &missingList, &missingCount, &defString);
+-
+-		if (floatbar->fontSet == nullptr)
+-		{
+-			WLog_ERR(TAG, "Failed to create fontset");
+-		}
+-		XFreeStringList(missingList);
+-	}
++	/* RDPFlow custom: fontSet is created in create_floatbar() once the adaptive
++	 * bar height (and therefore font size) is known. */
+ 	return floatbar;
+ fail:
+ 	WINPR_PRAGMA_DIAG_PUSH
+@@ -441,10 +501,10 @@
+ 	shape[0].y = 0;
+ 	shape[1].x = WINPR_ASSERTING_INT_CAST(short, floatbar->width);
+ 	shape[1].y = 0;
+-	shape[2].x = WINPR_ASSERTING_INT_CAST(short, shape[1].x - FLOATBAR_BORDER);
+-	shape[2].y = FLOATBAR_HEIGHT;
+-	shape[3].x = WINPR_ASSERTING_INT_CAST(short, shape[0].x + FLOATBAR_BORDER);
+-	shape[3].y = FLOATBAR_HEIGHT;
++	shape[2].x = WINPR_ASSERTING_INT_CAST(short, shape[1].x - floatbar->border);
++	shape[2].y = floatbar->height;
++	shape[3].x = WINPR_ASSERTING_INT_CAST(short, shape[0].x + floatbar->border);
++	shape[3].y = floatbar->height;
+ 	shape[4].x = shape[0].x;
+ 	shape[4].y = shape[0].y;
+ 	/* points for drawing the border of the floatbar */
+@@ -481,15 +541,20 @@
  	                        xf_floatbar_get_color(floatbar, FLOATBAR_COLOR_FOREGROUND));
  
  	WINPR_ASSERT(len <= INT32_MAX / 2);
@@ -116,33 +249,75 @@
 +		XRectangle logical = WINPR_C_ARRAY_INIT;
 +		if (XmbTextExtents(floatbar->fontSet, floatbar->title, (int)len, &ink, &logical))
 +			fx = floatbar->width / 2 - logical.width / 2;
-+		XmbDrawString(display, floatbar->handle, floatbar->fontSet, gc, fx, FLOATBAR_TITLE_Y,
++		XmbDrawString(display, floatbar->handle, floatbar->fontSet, gc, fx, floatbar->title_y,
 +		              floatbar->title, (int)len);
  	}
  	else
  	{
 -		XDrawString(display, floatbar->handle, gc, fx, 15, floatbar->title, (int)len);
-+		XDrawString(display, floatbar->handle, gc, fx, FLOATBAR_TITLE_Y, floatbar->title, (int)len);
++		XDrawString(display, floatbar->handle, gc, fx, floatbar->title_y, floatbar->title, (int)len);
  	}
  	LogDynAndXFreeGC(floatbar->xfc->log, display, gc);
  	LogDynAndXFreeGC(floatbar->xfc->log, display, shape_gc);
-@@ -598,7 +636,7 @@
+@@ -528,17 +593,17 @@
+ 		{
+ 			case XF_FLOATBAR_BUTTON_CLOSE:
+ 				button->x =
+-				    floatbar->width - FLOATBAR_BORDER - FLOATBAR_BUTTON_WIDTH * button->type;
++				    floatbar->width - floatbar->border - floatbar->btn_width * button->type;
+ 				break;
+ 
+ 			case XF_FLOATBAR_BUTTON_RESTORE:
+ 				button->x =
+-				    floatbar->width - FLOATBAR_BORDER - FLOATBAR_BUTTON_WIDTH * button->type;
++				    floatbar->width - floatbar->border - floatbar->btn_width * button->type;
+ 				break;
+ 
+ 			case XF_FLOATBAR_BUTTON_MINIMIZE:
+ 				button->x =
+-				    floatbar->width - FLOATBAR_BORDER - FLOATBAR_BUTTON_WIDTH * button->type;
++				    floatbar->width - floatbar->border - floatbar->btn_width * button->type;
+ 				break;
+ 
+ 			default:
+@@ -598,7 +663,7 @@
  	}
  
  	pattern = XCreateBitmapFromData(xfc->display, button->handle, (const char*)bits,
 -	                                FLOATBAR_BUTTON_WIDTH, FLOATBAR_BUTTON_WIDTH);
-+	                                FLOATBAR_ICON_SIZE, FLOATBAR_ICON_SIZE);
++	                                floatbar->icon_size, floatbar->icon_size);
  
  	if (!(button->focus))
  		LogDynAndXSetForeground(floatbar->xfc->log, xfc->display, gc,
-@@ -609,8 +647,8 @@
+@@ -609,8 +674,8 @@
  
  	LogDynAndXSetBackground(xfc->log, xfc->display, gc,
  	                        xf_floatbar_get_color(floatbar, FLOATBAR_COLOR_FOREGROUND));
 -	XCopyPlane(xfc->display, pattern, button->handle, gc, 0, 0, FLOATBAR_BUTTON_WIDTH,
 -	           FLOATBAR_BUTTON_WIDTH, 0, 0, 1);
-+	XCopyPlane(xfc->display, pattern, button->handle, gc, 0, 0, FLOATBAR_ICON_SIZE,
-+	           FLOATBAR_ICON_SIZE, FLOATBAR_ICON_OFFSET, FLOATBAR_ICON_OFFSET, 1);
++	XCopyPlane(xfc->display, pattern, button->handle, gc, 0, 0, floatbar->icon_size,
++	           floatbar->icon_size, floatbar->icon_offset, floatbar->icon_offset, 1);
  	LogDynAndXFreePixmap(xfc->log, xfc->display, pattern);
  	LogDynAndXFreeGC(xfc->log, xfc->display, gc);
  }
+@@ -649,9 +714,9 @@
+ 	switch (event->button)
+ 	{
+ 		case Button1:
+-			if (event->x <= FLOATBAR_BORDER)
++			if (event->x <= floatbar->border)
+ 				floatbar->mode = XF_FLOATBAR_MODE_RESIZE_LEFT;
+-			else if (event->x >= (floatbar->width - FLOATBAR_BORDER))
++			else if (event->x >= (floatbar->width - floatbar->border))
+ 				floatbar->mode = XF_FLOATBAR_MODE_RESIZE_RIGHT;
+ 			else
+ 				floatbar->mode = XF_FLOATBAR_MODE_DRAGGING;
+@@ -770,7 +835,7 @@
+ 	}
+ 	else
+ 	{
+-		if (event->x <= FLOATBAR_BORDER || event->x >= floatbar->width - FLOATBAR_BORDER)
++		if (event->x <= floatbar->border || event->x >= floatbar->width - floatbar->border)
+ 			cursor = XCreateFontCursor(xfc->display, XC_sb_h_double_arrow);
+ 	}
+ 
