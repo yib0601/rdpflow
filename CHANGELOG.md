@@ -3,6 +3,20 @@
 本文件格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.3.13] - 2026-12-03
+
+### Fixed
+
+- **浅色连接栏仍卡在屏幕正中**：Gtk.Application 路径下（GUI 进程走这条），
+  `set_visible(True)` 让窗口 map 后，mutter 在 override-redirect 生效前把条摆到
+  默认位置（多屏大桌面上就是屏幕正中），覆盖了 `_place` 同一帧的
+  `move_to(OFFSCREEN)`。此后 `_track` 每 150ms 以 `should_show=False` 调
+  `_set_visible(False)`，但它开头 `if visible == self._visible: return`：初始
+  `_visible` 就是 False，于是直接返回、再也不纠正位置 —— 条永久卡在正中且
+  常驻可见。现在隐藏状态下即使状态没变也每次 `move_to(OFFSCREEN)` 压回屏幕外，
+  直到会话窗口出现、指针进热区才滑出。Gtk.Application 复现验证：修复前
+  `geom=(600,510)`，修复后稳定 `(-10000,-10000)`。
+
 ## [0.3.12] - 2026-12-03
 
 ### Changed

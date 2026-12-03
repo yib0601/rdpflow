@@ -664,6 +664,14 @@ class SessionBar(Gtk.Window):
     def _set_visible(self, visible: bool) -> None:
         """显隐靠挪进挪出屏幕，而不是 set_visible —— 保住 XID 不被重建。"""
         if visible == self._visible:
+            # 状态没变也要纠正位置：WM 会在 set_visible(True) map 之后把 override-
+            # redirect 之前的窗口摆回默认位置（多屏大桌面上就是屏幕正中），而
+            # _place 里那一次 move_to(OFFSCREEN) 发生在 map 同一帧，会被 WM 覆盖。
+            # 此后 _track 每 150ms 都以 should_show=False 调到这里，如果因为状态
+            # 没变就直接 return，条就永远卡在屏幕正中、常驻可见。所以隐藏状态下
+            # 每次 tick 都重新压回屏幕外，直到会话窗口出现、指针进热区才滑出。
+            if not visible:
+                self.move_to(OFFSCREEN_X, OFFSCREEN_Y)
             return
         self._visible = visible
         if visible:
