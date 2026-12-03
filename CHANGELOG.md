@@ -3,6 +3,14 @@
 本文件格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.3.15-dev] - 2026-12-03
+
+### Changed
+
+- **dev 分支测试包**：连接栏交给定制编译的 FreeRDP floatbar（浅色扁平、大尺寸、
+  宽度自适应、仅全屏显示），需配合 `rdpflow-freerdp-floatbar` 包使用。main 分支
+  仍是 0.3.14 稳定版（原生 floatbar）。详见 dev-tools/freerdp-floatbar/README.md。
+
 ## [0.3.14] - 2026-12-03
 
 ### Fixed

@@ -1,0 +1,37 @@
+Name:           rdpflow-freerdp-floatbar
+Version:        3.33.1
+Release:        1%{?dist}
+Summary:        Custom FreeRDP X11 client with light flat oversized floatbar for RDPFlow
+License:        Apache-2.0
+URL:            https://github.com/FreeRDP/FreeRDP
+BuildArch:      x86_64
+
+%description
+Custom-built xfreerdp 3.33.1 with patched X11 floatbar:
+- light flat colors (#F5F7FA bg, #202530 text)
+- adaptive width: clamp(session_width - 240, 320, 1600)
+- height 48, buttons 40px
+Installed under /opt/freerdp-floatbar, isolated from the system freerdp.
+Use via RDPFLOW_FREERDP=/opt/freerdp-floatbar/bin/xfreerdp.
+
+%install
+mkdir -p %{buildroot}/opt/freerdp-floatbar/bin
+mkdir -p %{buildroot}/opt/freerdp-floatbar/lib64
+install -m 0755 /opt/freerdp-floatbar/bin/xfreerdp %{buildroot}/opt/freerdp-floatbar/bin/xfreerdp
+for f in libfreerdp3.so.3 libfreerdp3.so.3.33.1 libfreerdp-client3.so.3 \
+         libfreerdp-client3.so.3.33.1 libwinpr3.so.3 libwinpr3.so.3.33.1; do
+  install -m 0755 /opt/freerdp-floatbar/lib64/$f %{buildroot}/opt/freerdp-floatbar/lib64/$f
+done
+
+%files
+/opt/freerdp-floatbar/bin/xfreerdp
+/opt/freerdp-floatbar/lib64/libfreerdp3.so.3
+/opt/freerdp-floatbar/lib64/libfreerdp3.so.3.33.1
+/opt/freerdp-floatbar/lib64/libfreerdp-client3.so.3
+/opt/freerdp-floatbar/lib64/libfreerdp-client3.so.3.33.1
+/opt/freerdp-floatbar/lib64/libwinpr3.so.3
+/opt/freerdp-floatbar/lib64/libwinpr3.so.3.33.1
+
+%changelog
+* Wed Dec 03 2026 RDPFlow contributors <yib0601@qq.com> - 3.33.1-1
+- Custom floatbar build for RDPFlow dev branch.
