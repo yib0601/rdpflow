@@ -1,6 +1,6 @@
 --- xf_floatbar.c.orig	2026-12-03 14:23:19.721933211 +0800
-+++ xf_floatbar.c	2026-12-03 14:29:40.695243986 +0800
-@@ -35,14 +35,19 @@
++++ xf_floatbar.c	2026-12-03 16:17:29.582407279 +0800
+@@ -35,14 +35,21 @@
  #include <freerdp/log.h>
  #define TAG CLIENT_TAG("x11")
  
@@ -10,7 +10,9 @@
 +/* RDPFlow custom: light flat oversized floatbar (mstsc-like). */
 +#define FLOATBAR_HEIGHT 48
 +#define FLOATBAR_DEFAULT_WIDTH 720
++#define FLOATBAR_MAX_WIDTH 1600
 +#define FLOATBAR_MIN_WIDTH 320
++#define FLOATBAR_SIDE_MARGIN 120
  #define FLOATBAR_BORDER 24
 -#define FLOATBAR_BUTTON_WIDTH 24
 -#define FLOATBAR_COLOR_BACKGROUND "RGB:31/6c/a9"
@@ -27,7 +29,53 @@
  
  #define XF_FLOATBAR_FLAG_POSITION_MASK 0x00C0
  #define XF_FLOATBAR_FLAG_POSITION_LEFT 0x0040
-@@ -381,7 +386,7 @@
+@@ -202,6 +209,18 @@
+ 	if (status != 1)
+ 		return FALSE;
+ 
++	/* RDPFlow custom: adaptive width = clamp(session_width - 2*margin, MIN, MAX).
++	 * attr.width is the xfreerdp session window width (xf_floatbar_new receives
++	 * window->handle), so the bar scales with the remote desktop instead of
++	 * staying a fixed 720px on every screen. */
++	int bar_width = (int)attr.width - 2 * FLOATBAR_SIDE_MARGIN;
++	if (bar_width > FLOATBAR_MAX_WIDTH)
++		bar_width = FLOATBAR_MAX_WIDTH;
++	if (bar_width < FLOATBAR_MIN_WIDTH)
++		bar_width = FLOATBAR_MIN_WIDTH;
++	if (bar_width > (int)attr.width)
++		bar_width = (int)attr.width;
++
+ 	switch (floatbar->flags & XF_FLOATBAR_FLAG_POSITION_MASK)
+ 	{
+ 		case XF_FLOATBAR_FLAG_POSITION_LEFT:
+@@ -209,11 +228,11 @@
+ 			break;
+ 
+ 		case XF_FLOATBAR_FLAG_POSITION_RIGHT:
+-			floatbar->x = attr.width - FLOATBAR_DEFAULT_WIDTH;
++			floatbar->x = (int)attr.width - bar_width;
+ 			break;
+ 
+ 		default:
+-			floatbar->x = attr.width / 2 - FLOATBAR_DEFAULT_WIDTH / 2;
++			floatbar->x = (int)attr.width / 2 - bar_width / 2;
+ 			break;
+ 	}
+ 
+@@ -227,9 +246,10 @@
+ 		floatbar->y = -FLOATBAR_HEIGHT + 1;
+ 
+ 	floatbar->handle = LogDynAndXCreateWindow(
+-	    xfc->log, xfc->display, floatbar->root_window, floatbar->x, 0, FLOATBAR_DEFAULT_WIDTH,
++	    xfc->log, xfc->display, floatbar->root_window, floatbar->x, 0,
++	    WINPR_ASSERTING_INT_CAST(uint32_t, bar_width),
+ 	    FLOATBAR_HEIGHT, 0, CopyFromParent, InputOutput, CopyFromParent, 0, nullptr);
+-	floatbar->width = FLOATBAR_DEFAULT_WIDTH;
++	floatbar->width = bar_width;
+ 	floatbar->height = FLOATBAR_HEIGHT;
+ 	floatbar->mode = XF_FLOATBAR_MODE_NONE;
+ 	floatbar->buttons[0] = xf_floatbar_new_button(floatbar, XF_FLOATBAR_BUTTON_CLOSE);
+@@ -381,7 +401,7 @@
  		char** missingList = nullptr;
  		int missingCount = 0;
  		char* defString = nullptr;
@@ -36,7 +84,7 @@
  		                                   &missingList, &missingCount, &defString);
  
  		if (floatbar->fontSet == nullptr)
-@@ -484,12 +489,12 @@
+@@ -484,12 +504,12 @@
  	const int fx = floatbar->width / 2 - (int)len * 2;
  	if (floatbar->fontSet != nullptr)
  	{

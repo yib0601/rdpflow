@@ -236,7 +236,8 @@ def build_arguments(
         # 统一用 FreeRDP 原生 floatbar：贴会话窗口顶部，与 xfreerdp 同进程，
         # 事件在转发远程前被拦截，抓取态下按钮依然可点；绝不再关鼠标抓取，
         # 否则远程窗口整个收不到点击（0.3.10-0.3.13 的回归根因）。
-        arguments.append("/floatbar:sticky:off,default:hidden,show:always,position:center")
+        # show:fullscreen 而非 show:always：窗口模式（非全屏）下不显示连接栏。
+        arguments.append("/floatbar:sticky:off,default:hidden,show:fullscreen,position:center")
     if connection.clipboard:
         arguments.append("+clipboard")
     if connection.audio_mode != "none":

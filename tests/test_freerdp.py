@@ -148,9 +148,16 @@ class ArgumentTests(unittest.TestCase):
     def test_native_floatbar_is_always_used_for_session_bar(self):
         """连接栏统一用原生 floatbar；session_bar 参数不再改变这一行为。"""
         profile = Connection(host="192.0.2.10")
-        expected = "/floatbar:sticky:off,default:hidden,show:always,position:center"
+        expected = "/floatbar:sticky:off,default:hidden,show:fullscreen,position:center"
         self.assertIn(expected, build_arguments(profile, None))
         self.assertIn(expected, build_arguments(profile, None, session_bar=True))
+
+    def test_floatbar_only_shows_in_fullscreen(self):
+        """连接栏只在全屏模式显示：show:fullscreen，窗口模式不显示。"""
+        profile = Connection(host="192.0.2.10")
+        arg = next(a for a in build_arguments(profile, None) if a.startswith("/floatbar:"))
+        self.assertIn("show:fullscreen", arg)
+        self.assertNotIn("show:always", arg)
 
     def test_session_bar_respects_the_floatbar_switch(self):
         """用户关掉连接条时一条浮条都不发。"""

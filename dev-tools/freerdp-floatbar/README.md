@@ -6,12 +6,21 @@ XGrabPointer 抓走指针导致按钮点不到）。原生 floatbar 的尺寸/�
 
 ## 改了什么（floatbar.patch，对 FreeRDP 3.33.1 的 client/X11/xf_floatbar.c）
 - FLOATBAR_HEIGHT 26 → 48
-- FLOATBAR_DEFAULT_WIDTH 576 → 720
 - FLOATBAR_BUTTON_WIDTH 24 → 40
+- **宽度自适应**：`create_floatbar()` 按会话宽度算
+  `clamp(attr.width - 2*FLOATBAR_SIDE_MARGIN, FLOATBAR_MIN_WIDTH, FLOATBAR_MAX_WIDTH)`：
+  - FLOATBAR_SIDE_MARGIN 120（两侧留白）
+  - FLOATBAR_MIN_WIDTH 320、FLOATBAR_MAX_WIDTH 1600
+  - 例：1920 宽会话 → 1600 宽 bar（x=160 居中）；1280 宽会话 → 1040
+  - `floatbar->width` 一改，按钮布局/绘制/热区全部自动跟随
 - 配色：蓝底 RGB:31/6c/a9 → 浅灰白 RGB:F5/F7/FA
 - 前景：白字 → 深色 RGB:20/25/30；边框 → 浅灰 RGB:D0/D7/DE
 - 字体：固定 "fixed"（Xwayland core font 只有它，DejaVu XLFD 会 XCreateFontSet 失败）
 - 标题基线 y=15 → 30（配合加高）
+
+## 仅全屏显示
+rdpflow/freerdp.py 下发 `show:fullscreen`（不是 `show:always`）：窗口模式下不创建
+floatbar，只有全屏会话才显示连接栏。已实测：非全屏会话 X 树里无 bar 窗口。
 
 ## 构建（Fedora 45）
 ```bash
@@ -40,9 +49,11 @@ RDPFLOW_FREERDP=/opt/freerdp-floatbar/bin/xfreerdp rdpflow
 rdpflow 侧无需改动（find_freerdp 读 RDPFLOW_FREERDP）。
 
 ## 实测（2026-12-03）
-- X 窗口树：floatbar `720x48+600+0`（原版 `576x26`）
+- 自适应宽度：1920 宽会话 → bar `1600x48+160+0`；1280 宽会话 → 1040（clamp 生效）
+- 仅全屏：窗口模式（无 /f）下 X 树无 bar 窗口
 - 窗口像素：底 #F5F7FA、字 #202530、边 #D0D7DE，浅色扁平生效
 - 连接栏按钮仍可点（同进程事件拦截路径 xf_event.c:595/xf_input.c:768 未动）
+- 连公司 Windows（10.126.126.2）真实会话截图：rdp-flow-custom-bar.png（项目根目录）
 
 ## 未做
 - 圆角：需改 shape mask（XShapeCombineMask 的 XFillPolygon → XFillArc + 双缓冲）
