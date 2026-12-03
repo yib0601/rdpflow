@@ -145,29 +145,31 @@ class ArgumentTests(unittest.TestCase):
         self.assertFalse(profile.microphone)
         self.assertNotIn("/microphone", build_arguments(profile, None))
 
-    def test_session_bar_replaces_the_floatbar(self):
-        """自绘条启用时不发原生 floatbar，避免两条叠在会话顶互相遮挡。"""
+    def test_native_floatbar_is_always_used_for_session_bar(self):
+        """连接栏统一用原生 floatbar；session_bar 参数不再改变这一行为。"""
         profile = Connection(host="192.0.2.10")
-        self.assertIn("/floatbar:default:visible", build_arguments(profile, None))
-        self.assertNotIn(
-            "/floatbar:default:visible", build_arguments(profile, None, session_bar=True)
-        )
+        expected = "/floatbar:sticky:off,default:hidden,show:always,position:center"
+        self.assertIn(expected, build_arguments(profile, None))
+        self.assertIn(expected, build_arguments(profile, None, session_bar=True))
 
     def test_session_bar_respects_the_floatbar_switch(self):
         """用户关掉连接条时一条浮条都不发。"""
         profile = Connection(host="192.0.2.10", fullscreen_bar=False)
         self.assertFalse(any("/floatbar:" in arg for arg in build_arguments(profile, None)))
 
-    def test_session_bar_turns_off_mouse_grab(self):
-        """自绘条是独立窗口，必须关鼠标抓取，按钮才收得到点击。"""
-        profile = Connection(host="192.0.2.10")
-        self.assertIn("/mouse:grab:off", build_arguments(profile, None, session_bar=True))
-
-    def test_floatbar_fallback_keeps_mouse_grab(self):
-        """回退到原生 floatbar 时不关鼠标抓取：原生浮条自己在抓取态也能点。"""
+    def test_mouse_grab_is_never_disabled(self):
+        """绝不关鼠标抓取：否则远程窗口整个收不到点击（0.3.10-0.3.13 回归）。"""
         profile = Connection(host="192.0.2.10")
         self.assertNotIn("/mouse:grab:off", build_arguments(profile, None))
+        self.assertNotIn("/mouse:grab:off", build_arguments(profile, None, session_bar=True))
         self.assertNotIn("/mouse:grab:off", build_arguments(profile, None, session_bar=False))
+
+    def test_session_bar_param_no_longer_changes_arguments(self):
+        """session_bar 只为兼容旧调用方保留，传与不传参数一致。"""
+        profile = Connection(host="192.0.2.10")
+        self.assertEqual(
+            build_arguments(profile, None), build_arguments(profile, None, session_bar=True)
+        )
 
     def test_window_title_carries_the_profile_name(self):
         """标题是退出全屏时反查窗口的唯一钥匙，格式钉死。"""

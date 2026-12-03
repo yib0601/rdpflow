@@ -185,11 +185,11 @@ def build_arguments(
     screen / scale_factor 是本机显示器信息，只用来把"自动"画布算成具体尺寸；
     显式给了分辨率（如 2560x1440）时它们不参与，参数与本机屏幕无关。
 
-    session_bar 表示由本进程画吸附在会话顶部的自绘连接条（可做大、浅色扁平，
-    贴近 mstsc 观感）。自绘条是独立窗口，全屏时 xfreerdp 的 XGrabPointer 会
-    抓走指针导致按钮收不到点击，所以启用自绘条时要下发 /mouse:grab:off 关闭
-    鼠标抓取；不启用自绘条但用户要连接栏时，才回退到 FreeRDP 原生 floatbar
-    （尺寸/配色是编译期常量，改不了，仅作兜底）。
+    session_bar 参数保留以兼容调用方，但从 0.3.14 起不再绘制自绘连接条：
+    自绘条是独立 Gtk 窗口，全屏下与 xfreerdp 的鼠标抓取无法共存（抓则按钮
+    点不到、不抓则整个远程窗口点不到），已弃用。连接栏统一交给 FreeRDP 原生
+    floatbar——它与 xfreerdp 同进程，事件在转发远程前被拦截，抓取态下按钮
+    照样可点，这正是 mstsc 的实现方式。
     """
     errors = connection.validate()
     if errors:
@@ -232,13 +232,11 @@ def build_arguments(
     desktop_scale = resolve_desktop_scale(connection.desktop_scale, scale_factor)
     if desktop_scale:
         arguments.append(f"/scale-desktop:{desktop_scale}")
-    if connection.fullscreen_bar and not session_bar:
-        # 没有自绘条时才回退到 FreeRDP 原生 floatbar，避免两条叠在会话顶互相遮挡。
-        arguments.append("/floatbar:default:visible")
-    elif session_bar:
-        # 自绘条是独立窗口；全屏下 xfreerdp 默认抓取鼠标会把点击事件全部转给远程，
-        # 独立窗口收不到点击。关掉鼠标抓取，按钮才点得到。
-        arguments.append("/mouse:grab:off")
+    if connection.fullscreen_bar:
+        # 统一用 FreeRDP 原生 floatbar：贴会话窗口顶部，与 xfreerdp 同进程，
+        # 事件在转发远程前被拦截，抓取态下按钮依然可点；绝不再关鼠标抓取，
+        # 否则远程窗口整个收不到点击（0.3.10-0.3.13 的回归根因）。
+        arguments.append("/floatbar:sticky:off,default:hidden,show:always,position:center")
     if connection.clipboard:
         arguments.append("+clipboard")
     if connection.audio_mode != "none":

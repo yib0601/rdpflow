@@ -3,6 +3,20 @@
 本文件格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.3.14] - 2026-12-03
+
+### Fixed
+
+- **远程窗口整个点不了的回归**：自绘连接栏是独立 Gtk 窗口，全屏下与 xfreerdp
+  的鼠标抓取无法共存——抓鼠标则按钮点不到，关抓取（`/mouse:grab:off`，0.3.9
+  引入）则远程窗口所有点击都被本地系统吃掉。彻底弃用自绘条，连接栏统一交给
+  FreeRDP 原生 floatbar：它与 xfreerdp 同进程，事件在转发远程前被拦截处理，
+  抓取态下按钮照样可点（这正是 Windows mstsc 的实现方式）。同时恢复鼠标抓取，
+  远程窗口恢复可点击。floatbar 参数用
+  `/floatbar:sticky:off,default:hidden,show:always,position:center`：不粘滞、
+  默认隐藏、悬停屏幕顶部滑出、贴会话窗口顶居中。外观尺寸/配色是 FreeRDP
+  编译期常量（576×26），如需更大更美观须单独定制 FreeRDP，见后续工程。
+
 ## [0.3.13] - 2026-12-03
 
 ### Fixed
