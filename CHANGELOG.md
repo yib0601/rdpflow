@@ -3,6 +3,35 @@
 本文件格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.3.11] - 2026-12-03
+
+### Changed
+
+- **连接条改用 FreeRDP 原生 floatbar，实现 Windows 自带 mstsc 那种体验**：原来的
+  自绘控制条是独立 Gtk 窗口，三个毛病都出在这个架构上 —— ①全屏 RDP 时 xfreerdp
+  用 `XGrabPointer` 抓走指针，所有鼠标事件都送给它，独立小窗收不到点击（按钮点了
+  没反应，看起来像"映射成远程电脑的按键"）；②窗口位置由 WM 摆，多屏大桌面上落到
+  屏幕正中；③它作为另一个进程/窗口存在。现在改用 xfreerdp 自带的 floatbar：
+  它是 xfreerdp 自己在 root 上创建的窗口，按钮事件在前端事件循环里先于远程输入
+  转发被拦截处理，全屏抓鼠标时照样能点；贴会话窗口顶部、水平居中。参数
+  `/floatbar:sticky:off,default:hidden,show:always,position:center` 实现"非粘滞、
+  默认隐藏、鼠标移到屏幕顶部才滑出、离开即收回"。`wants_session_bar()` 恒 False，
+  不再创建自绘窗口；旧的 `session_bar` 参数与 `/mouse:grab:off` 一并停用。
+
+## [0.3.10] - 2026-12-03
+
+### Fixed
+
+- **多屏/HIDPI 下控制条仍卡在屏幕正中**：0.3.9 里 `present_bar()` 先 `set_visible(True)`
+  让窗口 map，WM 立刻把条摆到默认位置（多屏大虚拟桌面上就是屏幕正中），随后那句
+  `move_to(OFFSCREEN)` 因为 `self._window_id` 还是 None 直接空转 —— 真正的隐藏要等
+  120ms 后的 `_locate`。这段空窗期里条露在屏幕中央、还不是 override-redirect，
+  点击就穿透到全屏 RDP。现在 `present_bar()` 在 `set_visible(True)` 后同步跑一次
+  `_locate(0)`：GDK surface map 后同步就绪，`get_xid` 立即可用，拿到 XID 后 `_place`
+  立刻设 override-redirect 并挪到屏幕外，从第一帧起不露面、不穿透；surface 尚未
+  就绪时 `_locate` 内部照旧安排 120ms 重试窗口。公司机多屏（虚拟屏 6528×2304、
+  HiDPI scale=2）SSH 实测钉住该根因。
+
 ## [0.3.9] - 2026-12-03
 
 ### Fixed

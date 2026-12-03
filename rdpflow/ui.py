@@ -1085,16 +1085,15 @@ class RDPFlowWindow(Adw.ApplicationWindow):
             self.log_buffer.delete(start, end)
 
     def wants_session_bar(self, profile: Connection) -> bool:
-        """这次会话要不要由本进程画吸附控制条。
+        """是否由本进程画独立吸附控制条——恒 False，已停用。
 
-        两个条件：用户没关掉连接条、这台机器能精确摆 override-redirect 窗口。
-        不再限制 display_mode —— 吸附条贴的是会话窗口本身，窗口模式和全屏模式
-        都适用；藏在窗口顶部、悬停才出现，也不会挡住普通窗口里的远程内容。
-        任一条件不满足就退回 FreeRDP 自带浮条。
+        自绘条是独立 Gtk 窗口：全屏 RDP 时 xfreerdp 的 XGrabPointer 抓走指针，
+        所有鼠标事件都送给 xfreerdp，独立小窗收不到点击（按钮点了没反应）；
+        位置又由 WM 摆，多屏大桌面上落到屏幕正中。改用 FreeRDP 原生 floatbar
+        后它是 xfreerdp 同进程的窗口、按钮事件在事件循环里先于远程输入被处理，
+        才是 Windows 自带 mstsc 那种体验。保留本方法只为兼容旧调用点。
         """
-        if not profile.fullscreen_bar:
-            return False
-        return session_bar_supported()
+        return False
 
     def show_session_bar(self, profile: Connection) -> None:
         if not self.wants_session_bar(profile):

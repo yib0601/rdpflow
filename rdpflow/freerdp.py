@@ -185,11 +185,11 @@ def build_arguments(
     screen / scale_factor 是本机显示器信息，只用来把"自动"画布算成具体尺寸；
     显式给了分辨率（如 2560x1440）时它们不参与，参数与本机屏幕无关。
 
-    session_bar 表示调用方自己画了全屏控制条（见 sessionbar.py）：此时不再让
-    FreeRDP 画它那条 24px 的浮条，两条叠在屏幕顶上只会互相遮挡，而用户点不中的
-    恰恰是 FreeRDP 那条。同时关掉 FreeRDP 的鼠标抓取（/mouse:grab:off）——
-    抓了鼠标后 X server 把所有指针事件都送给 xfreerdp，自绘条再怎么
-    override-redirect 也收不到点击，点上去全变成远程会话里的操作。
+    session_bar 是旧版自绘控制条留下的参数，已经停用：现在连接条一律交给
+    FreeRDP 原生的 floatbar 画。它是 xfreerdp 自己在 root 上创建的窗口，按钮
+    事件在前端事件循环里先于鼠标抓取/远程输入转发被处理，所以全屏抓鼠标时照样
+    能点——这正是 Windows 自带 mstsc 的做法。保留这个参数只为兼容旧调用方，
+    传什么都走同一条原生浮条路径。
     """
     errors = connection.validate()
     if errors:
@@ -232,12 +232,13 @@ def build_arguments(
     desktop_scale = resolve_desktop_scale(connection.desktop_scale, scale_factor)
     if desktop_scale:
         arguments.append(f"/scale-desktop:{desktop_scale}")
-    if connection.fullscreen_bar and not session_bar:
-        arguments.append("/floatbar:default:visible")
-    elif session_bar:
-        # 自绘条要接管点击：关掉 FreeRDP 的鼠标抓取，否则指针事件全被它转给远程，
-        # 条上的按钮点不动（表现为"映射成远程电脑的按键"）。
-        arguments.append("/mouse:grab:off")
+    if connection.fullscreen_bar:
+        # 原生 floatbar：贴会话窗口顶、非粘滞（鼠标移到屏幕顶才滑出、离开即收回）、
+        # 默认隐藏、全屏/窗口模式都显示、水平居中。它是 xfreerdp 同进程的窗口，
+        # 按钮点击在事件循环里先于远程输入转发被处理，全屏抓鼠标时也能点。
+        arguments.append(
+            "/floatbar:sticky:off,default:hidden,show:always,position:center"
+        )
     if connection.clipboard:
         arguments.append("+clipboard")
     if connection.audio_mode != "none":

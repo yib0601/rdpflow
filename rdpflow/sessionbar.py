@@ -572,9 +572,14 @@ class SessionBar(Gtk.Window):
         if x11 is None:
             return
         self.set_visible(True)
-        # 先挪到屏幕外再找 XID：别在用户还没悬停时闪一下。
-        self.move_to(OFFSCREEN_X, OFFSCREEN_Y)
-        GLib.timeout_add(120, self._locate, 0)
+        # set_visible 触发 map，WM 会立刻把条摆到它的默认位置 —— 多屏大虚拟桌面
+        # 上往往就是屏幕正中。GDK surface 在 map 后同步就绪，get_xid 立即可用，
+        # 所以这里同步跑一次 _locate：拿到 XID 后 _place 会先设 override-redirect
+        # 再挪到屏幕外，从第一帧起就不会露在屏幕中央、也不会被点击穿透到全屏 RDP。
+        # 不能再只靠 120ms 定时器：那段空窗期里 _window_id 还是 None，move_to
+        # 全部空转，条会卡在屏幕正中且非 override-redirect。
+        # _locate 拿不到 XID 时内部会安排重试窗口，无需在这里另设定时器。
+        self._locate(0)
 
     def close_bar(self) -> None:
         """停掉轮询再销毁，别让定时器打到已销毁的窗口上。"""
