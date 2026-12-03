@@ -1,0 +1,25 @@
+Name:           rdpflow-dev
+Version:        0.3.15
+Release:        1%{?dist}
+Summary:        RDPFlow dev meta-package (light flat adaptive floatbar)
+License:        GPL-3.0-or-later
+BuildArch:      noarch
+Requires:       rdpflow = %{version}
+Requires:       rdpflow-freerdp-floatbar = 3.33.1
+
+%description
+Meta-package that installs the RDPFlow dev build together with its custom
+FreeRDP X11 client (light flat, oversized, adaptive, fullscreen-only floatbar).
+Installing this package with dnf pulls in every runtime dependency automatically.
+
+%prep
+
+%build
+
+%install
+
+%files
+
+%changelog
+* Thu Dec 03 2026 RDPFlow contributors <yib0601@qq.com> - 0.3.15-1
+- Dev meta-package: pull rdpflow + custom floatbar freerdp and dependencies.
