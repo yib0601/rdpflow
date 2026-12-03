@@ -18,6 +18,14 @@ XGrabPointer 抓走指针导致按钮点不到）。原生 floatbar 的尺寸/�
 - 字体：固定 "fixed"（Xwayland core font 只有它，DejaVu XLFD 会 XCreateFontSet 失败）
 - 标题基线 y=15 → 30（配合加高）
 
+## 必须开 WITH_CAIRO=ON
+rdpflow 的默认画质档位下发 `/smart-sizing:on`（客户端智能缩放）。如果定制版
+编译时没有 cairo（`WITH_CAIRO=OFF`，这是 FreeRDP 的默认值），窗口模式连真
+Windows 会在收到 New Pointer 更新时报 `SmartScaling requested but compiled
+without libcairo support!` 然后 1 秒内黑屏退出、退出码 145。编译参数必须带
+`-DWITH_CAIRO=ON -DWITH_SWSCALE=OFF`（swscale 需要 ffmpeg-devel，与系统精简版
+libswscale-free 冲突；cairo 足以承担缩放）。
+
 ## 仅全屏显示
 rdpflow/freerdp.py 下发 `show:fullscreen`（不是 `show:always`）：窗口模式下不创建
 floatbar，只有全屏会话才显示连接栏。已实测：非全屏会话 X 树里无 bar 窗口。
@@ -26,7 +34,7 @@ floatbar，只有全屏会话才显示连接栏。已实测：非全屏会话 X 
 ```bash
 sudo dnf install -y libX11-devel libXext-devel libXrandr-devel libXinerama-devel \
   libXcursor-devel libXi-devel libXdamage-devel libXfixes-devel libxkbfile-devel \
-  openssl-devel zlib-devel krb5-devel libicu-devel fuse3-devel libusbx-devel
+  openssl-devel zlib-devel krb5-devel libicu-devel fuse3-devel libusbx-devel cairo-devel
 # 源码：/tmp/FreeRDP-3.33.1（从 3.33.1 tag 解压）
 cp client/X11/xf_floatbar.c client/X11/xf_floatbar.c.orig
 patch -p0 < floatbar.patch     # 在 client/X11/ 下执行
@@ -37,7 +45,7 @@ cmake -S /tmp/FreeRDP-3.33.1 -B /tmp/FreeRDP-3.33.1/build-rdpflow -G Ninja \
   -DBUILD_TESTING=OFF -DWITH_CUPS=OFF -DWITH_PCSC=OFF -DWITH_JPEG=OFF \
   -DWITH_WAYLAND=OFF -DWITH_GTK=OFF -DWITH_DSP_FFMPEG=OFF \
   -DWITH_VIDEO_FFMPEG=OFF -DWITH_FFMPEG=OFF -DWITH_OPENH264=OFF \
-  -DWITH_AOM=OFF -DWITH_SWSCALE=OFF
+  -DWITH_AOM=OFF -DWITH_SWSCALE=OFF -DWITH_CAIRO=ON
 ninja -C /tmp/FreeRDP-3.33.1/build-rdpflow -j$(nproc)
 sudo cmake --install /tmp/FreeRDP-3.33.1/build-rdpflow
 ```
