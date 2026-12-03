@@ -145,36 +145,29 @@ class ArgumentTests(unittest.TestCase):
         self.assertFalse(profile.microphone)
         self.assertNotIn("/microphone", build_arguments(profile, None))
 
-    def test_native_floatbar_is_sticky_off_hidden_and_centered(self):
-        """连接条交给 FreeRDP 原生 floatbar：非粘滞、默认隐藏、悬停顶部才滑出、居中。
-
-        这是 Windows 自带 mstsc 的做法：浮条是 xfreerdp 同进程的窗口，按钮事件在
-        事件循环里先于远程输入转发被处理，全屏抓鼠标时照样能点。旧的自绘独立窗口
-        会被 XGrabPointer 挡住点击、还被 WM 摆到屏幕正中，已停用。
-        """
-        expected = "/floatbar:sticky:off,default:hidden,show:always,position:center"
+    def test_session_bar_replaces_the_floatbar(self):
+        """自绘条启用时不发原生 floatbar，避免两条叠在会话顶互相遮挡。"""
         profile = Connection(host="192.0.2.10")
-        self.assertIn(expected, build_arguments(profile, None))
+        self.assertIn("/floatbar:default:visible", build_arguments(profile, None))
+        self.assertNotIn(
+            "/floatbar:default:visible", build_arguments(profile, None, session_bar=True)
+        )
 
-    def test_floatbar_ignores_stale_session_bar_argument(self):
-        """旧的 session_bar 参数已停用：传什么都走同一条原生浮条路径。"""
-        expected = "/floatbar:sticky:off,default:hidden,show:always,position:center"
-        profile = Connection(host="192.0.2.10")
-        self.assertIn(expected, build_arguments(profile, None, session_bar=True))
-        self.assertIn(expected, build_arguments(profile, None, session_bar=False))
-
-    def test_native_floatbar_keeps_mouse_grab(self):
-        """原生浮条不关鼠标抓取：它自己就能在抓取状态下收到按钮点击。"""
-        profile = Connection(host="192.0.2.10")
-        arguments = build_arguments(profile, None)
-        self.assertNotIn("/mouse:grab:off", arguments)
-        self.assertNotIn("/mouse:grab:off", build_arguments(profile, None, session_bar=True))
-
-    def test_floatbar_respects_the_switch(self):
+    def test_session_bar_respects_the_floatbar_switch(self):
         """用户关掉连接条时一条浮条都不发。"""
         profile = Connection(host="192.0.2.10", fullscreen_bar=False)
-        arguments = build_arguments(profile, None)
-        self.assertFalse(any("/floatbar:" in arg for arg in arguments))
+        self.assertFalse(any("/floatbar:" in arg for arg in build_arguments(profile, None)))
+
+    def test_session_bar_turns_off_mouse_grab(self):
+        """自绘条是独立窗口，必须关鼠标抓取，按钮才收得到点击。"""
+        profile = Connection(host="192.0.2.10")
+        self.assertIn("/mouse:grab:off", build_arguments(profile, None, session_bar=True))
+
+    def test_floatbar_fallback_keeps_mouse_grab(self):
+        """回退到原生 floatbar 时不关鼠标抓取：原生浮条自己在抓取态也能点。"""
+        profile = Connection(host="192.0.2.10")
+        self.assertNotIn("/mouse:grab:off", build_arguments(profile, None))
+        self.assertNotIn("/mouse:grab:off", build_arguments(profile, None, session_bar=False))
 
     def test_window_title_carries_the_profile_name(self):
         """标题是退出全屏时反查窗口的唯一钥匙，格式钉死。"""

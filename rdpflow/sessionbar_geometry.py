@@ -11,17 +11,17 @@ import，公开名字保持不变。
 
 from __future__ import annotations
 
-# 条本体的尺寸。按"手指能点到"给：按钮 44px 是触摸下限，图标 22px 在 1440p 上
-# 也能一眼认出。整条高度比按钮多一圈留白。
-BAR_WIDTH = 460
-BAR_HEIGHT = 54
+# 条本体的尺寸。做大到接近 mstsc 顶部连接栏的观感：按钮 64px、图标 32px，
+# 1440p/4K 上也不用眯眼看；整条高度比按钮多一圈留白。
+BAR_WIDTH = 720
+BAR_HEIGHT = 92
 # 条贴在会话窗口顶部内多少像素。给 BAR_MARGIN_INNER 而不是直接贴 y=0：
 # 全屏会话最上面一行像素容易被远程内容自己画的界面占住，留一点缝更清楚
 # 这条是"浮在会话上"的而不是远程桌面的一部分。
-BAR_MARGIN_INNER = 6
+BAR_MARGIN_INNER = 12
 # 鼠标热区高度。整条顶部这么高一条，指针进来就把条滑出来；鼠标离开条和热区
 # 之后收回去。比只认条本体好用：条藏起来的时候用户得知道往哪儿悬停。
-HOVER_STRIP_HEIGHT = 28
+HOVER_STRIP_HEIGHT = 72
 
 
 def bar_position(

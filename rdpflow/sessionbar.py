@@ -67,8 +67,8 @@ from .sessionbar_geometry import (
 # BAR_MARGIN_TOP 取 32 是为了落在 GNOME 顶栏下沿 —— 条压在时间/托盘上就算看得见
 # 也挡事。别家 WM 的顶栏更矮，这里会往下多让几像素，不值得为此去读 _NET_WORKAREA。
 BAR_MARGIN_TOP = 32
-BUTTON_SIZE = 44
-ICON_SIZE = 22
+BUTTON_SIZE = 64
+ICON_SIZE = 32
 TRACK_INTERVAL_MS = 150
 # 收起控制条不是 set_visible(False)：GTK4 在隐藏顶层窗口时会销毁它的原生
 # X surface，再显示会重建一个新 XID， override-redirect 和摆位全丢。改成把

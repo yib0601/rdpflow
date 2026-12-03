@@ -152,45 +152,44 @@
   color: @error_color;
 }
 
-/* 吸附在 RDP 会话窗口顶部、悬停才出现的连接条。半透明深色保证在任何远程
-   画面上都读得清，圆角与窗口透明配合，避免露出方形窗口底。整条高 54px：
-   44px 按钮 + 上下各 4px 内边距 + 1px 边框。
-   按钮按 44px 触摸下限给，图标 22px —— FreeRDP 自带的浮条是 24px 按钮，这就是
-   这个窗口存在的理由。 */
+/* 吸附在 RDP 会话窗口顶部、悬停才出现的连接条。浅色扁平：白底深字，贴近
+   Windows mstsc 顶部连接栏的观感。整条 720x92，按钮 64px、图标 32px，
+   在 1440p / 4K 上也不必眯眼看；圆角与窗口透明配合避免露出方形窗口底。 */
 .session-bar-window {
   background: transparent;
 }
 
 .session-bar {
-  background: alpha(#101215, 0.86);
-  border: 1px solid alpha(#ffffff, 0.12);
-  border-radius: 16px;
-  padding: 4px 10px 4px 16px;
-  color: #ffffff;
-  box-shadow: 0 6px 24px alpha(#000000, 0.45);
+  background: #f8f9fa;
+  border: 1px solid #d6dae0;
+  border-radius: 14px;
+  padding: 12px 14px 12px 24px;
+  color: #1b1f24;
+  box-shadow: 0 4px 16px alpha(#000000, 0.18);
 }
 
 .session-bar-title {
-  color: #ffffff;
-  font-size: 15px;
+  color: #1b1f24;
+  font-size: 22px;
   font-weight: 600;
 }
 
 .session-bar button.session-bar-button {
-  min-width: 44px;
-  min-height: 44px;
+  min-width: 64px;
+  min-height: 64px;
   padding: 0;
-  border-radius: 12px;
-  background: alpha(#ffffff, 0.10);
-  color: #ffffff;
-  border: none;
+  border-radius: 10px;
+  background: #ffffff;
+  color: #1b1f24;
+  border: 1px solid #d6dae0;
   box-shadow: none;
 }
 
 .session-bar button.session-bar-button:hover {
-  background: alpha(#ffffff, 0.20);
+  background: #e8f0fe;
+  border-color: #a9c2f0;
 }
 
 .session-bar button.session-bar-button:active {
-  background: alpha(#ffffff, 0.28);
+  background: #d3e3fd;
 }

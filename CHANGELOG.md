@@ -3,6 +3,18 @@
 本文件格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.3.12] - 2026-12-03
+
+### Changed
+
+- **自绘连接栏改成浅色扁平大尺寸，贴近 mstsc 观感**：0.3.11 换用的 FreeRDP 原生
+  floatbar 尺寸（576×26）和配色都是编译期常量，太小也不好看。改回自绘条并做
+  外观大改版：条 720×92、按钮 64px、图标 32px、热区 72px，白底深字圆角扁平
+  配浅灰描边与柔和阴影，标题 22px。`wants_session_bar()` 恢复启用自绘条，
+  `build_arguments()` 恢复"自绘条启用时下发 `/mouse:grab:off`（否则按钮被全屏
+  XGrabPointer 挡住点不到）、未启用时回退原生 `/floatbar:default:visible`"。
+  0.3.9/0.3.10 的 `get_xid` 定位与 `present_bar()` 同步藏屏外修复保留。
+
 ## [0.3.11] - 2026-12-03
 
 ### Changed
