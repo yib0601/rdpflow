@@ -163,6 +163,27 @@ class ArgumentTests(unittest.TestCase):
         arguments = build_arguments(profile, None, session_bar=True)
         self.assertNotIn("/floatbar:default:visible", arguments)
 
+    def test_session_bar_turns_off_mouse_grab(self):
+        """自绘条在场时必须关掉 FreeRDP 鼠标抓取，否则按钮点击穿透到远程。
+
+        抓了鼠标后 X server 把所有指针事件都送给 xfreerdp，自绘条再怎么
+        override-redirect 也收不到点击，表现为"按钮映射成远程电脑的按键"。
+        """
+        profile = Connection(host="192.0.2.10")
+        self.assertNotIn("/mouse:grab:off", build_arguments(profile, None))
+        self.assertIn("/mouse:grab:off", build_arguments(profile, None, session_bar=True))
+
+    def test_floatbar_fallback_keeps_mouse_grab(self):
+        """没有自绘条、退回 FreeRDP 浮条时不动鼠标抓取设置。
+
+        那条浮条是 xfreerdp 自己在抓取状态下画的，本来就能点；乱关抓取反而
+        改变既有会话的输入行为。
+        """
+        profile = Connection(host="192.0.2.10")
+        arguments = build_arguments(profile, None)
+        self.assertIn("/floatbar:default:visible", arguments)
+        self.assertNotIn("/mouse:grab:off", arguments)
+
     def test_window_title_carries_the_profile_name(self):
         """标题是退出全屏时反查窗口的唯一钥匙，格式钉死。"""
         profile = Connection(name="公司机器", host="192.0.2.10")

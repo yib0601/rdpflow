@@ -3,6 +3,18 @@
 本文件格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.3.9] - 2026-12-03
+
+### Fixed
+
+- **全屏控制条吸附失效、点不中按钮**：控制条定位原来只靠"按窗口标题反查 XID"，
+  标题被 WM 改写或重名时反查失败，`_window_id` 一直是 None，于是
+  `move_to`/`_place`/`_track` 全部空转 —— 条停在 GTK 默认位置（屏幕正中）且一直
+  可见，override-redirect 与悬停显隐都不生效。现在优先从 `GdkX11.X11Surface.get_xid()`
+  直接拿本窗口 XID，标题反查退为回退路径；拿到 XID 后立刻脱管并开始跟随。
+  同时自绘条启用时下发 `/mouse:grab:off`，关掉 FreeRDP 的鼠标抓取，否则指针事件
+  全被 xfreerdp 转给远程，条上的按钮点不动（表现为"映射成远程电脑的按键"）。
+
 ## [0.3.8] - 2026-12-02
 
 ### Added

@@ -45,6 +45,15 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Gdk", "4.0")
 from gi.repository import Gdk, GLib, Gtk, Pango
 
+# 直接向 GDK 要本窗口的 X11 XID，比"按标题反查"可靠得多：标题会被 WM 改写、
+# 会重名，反查一失败这条就永远停在 GTK 默认位置（屏幕中央）且点击穿透。
+# 非 X11 环境（Wayland-only 机器）typelib 可能缺失，保护起来别让 import 挂掉。
+try:
+    gi.require_version("GdkX11", "4.0")
+    from gi.repository import GdkX11
+except (ValueError, ImportError):  # pragma: no cover - 取决于运行平台
+    GdkX11 = None
+
 from .i18n import _
 from .sessionbar_geometry import (
     BAR_HEIGHT,
@@ -575,12 +584,17 @@ class SessionBar(Gtk.Window):
         self.destroy()
 
     def _locate(self, attempt: int) -> bool:
-        """等窗口被 WM 收下后找它的 X11 id，找到就脱管、开始跟随。"""
+        """等窗口被 WM map 后拿它的 X11 id，拿到就脱管、开始跟随。
+
+        优先从 GDK surface 直接取 XID（最可靠）；surface 还没就绪时退回按标题
+        反查，直到 try 完整个重试窗口。任何一步拿到 id 都立刻停掉重试。
+        """
         if self._window_id is not None:
             return False
-        self._window_id = self._find_window()
-        if self._window_id is not None:
-            self._place(self._window_id)
+        window_id = self._find_window()
+        if window_id is not None:
+            self._window_id = window_id
+            self._place(window_id)
             self._track_source_id = GLib.timeout_add(TRACK_INTERVAL_MS, self._track)
             return False
         if attempt < 20:
@@ -588,6 +602,17 @@ class SessionBar(Gtk.Window):
         return False
 
     def _find_window(self) -> str | None:
+        # 首选：GDK 的 X11 surface 直接给 XID，不依赖窗口标题。
+        surface = self.get_surface()
+        if surface is not None and GdkX11 is not None and isinstance(surface, GdkX11.X11Surface):
+            try:
+                xid = surface.get_xid()
+            except (AttributeError, TypeError):
+                xid = 0
+            if xid:
+                # _X11.* 内部用 int(window_id, 16) 解析，必须给十六进制串。
+                return hex(xid)
+        # 回退：GTK4 没暴露 XID 的旧版本上仍按唯一标题反查。
         return window_id_for_title(self._lookup_title)
 
     def _place(self, window_id: str) -> None:

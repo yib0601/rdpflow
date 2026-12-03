@@ -187,7 +187,9 @@ def build_arguments(
 
     session_bar 表示调用方自己画了全屏控制条（见 sessionbar.py）：此时不再让
     FreeRDP 画它那条 24px 的浮条，两条叠在屏幕顶上只会互相遮挡，而用户点不中的
-    恰恰是 FreeRDP 那条。
+    恰恰是 FreeRDP 那条。同时关掉 FreeRDP 的鼠标抓取（/mouse:grab:off）——
+    抓了鼠标后 X server 把所有指针事件都送给 xfreerdp，自绘条再怎么
+    override-redirect 也收不到点击，点上去全变成远程会话里的操作。
     """
     errors = connection.validate()
     if errors:
@@ -232,6 +234,10 @@ def build_arguments(
         arguments.append(f"/scale-desktop:{desktop_scale}")
     if connection.fullscreen_bar and not session_bar:
         arguments.append("/floatbar:default:visible")
+    elif session_bar:
+        # 自绘条要接管点击：关掉 FreeRDP 的鼠标抓取，否则指针事件全被它转给远程，
+        # 条上的按钮点不动（表现为"映射成远程电脑的按键"）。
+        arguments.append("/mouse:grab:off")
     if connection.clipboard:
         arguments.append("+clipboard")
     if connection.audio_mode != "none":
