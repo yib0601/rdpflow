@@ -16,6 +16,9 @@ ROOT = Path(__file__).resolve().parent.parent
 
 VERSION_INIT = re.compile(r'^__version__\s*=\s*"([^"]+)"', re.MULTILINE)
 VERSION_SPEC = re.compile(r"^Version:\s*(\S+)", re.MULTILINE)
+# rdpflow.spec 把 Version 写成 %{!?version:0.3.20}%{?version}，好让 build-rpm.sh
+# 用 --define "version X" 覆盖；比对时取宏里的默认值，否则拿整串宏去比包版本必然不等。
+SPEC_MACRO_DEFAULT = re.compile(r"%\{!\?version:([0-9][^}]*)\}")
 VERSION_CHANGELOG = re.compile(r"^## \[([0-9][^\]]*)\]", re.MULTILINE)
 # AppStream 元数据里也写着一个版本（Flatpak 构建时 appstreamcli 会校验它），
 # 漏改会出现「包是 0.3.0、商店页写着 0.2.0」。
@@ -36,10 +39,11 @@ def package_version() -> str:
 
 
 def spec_version() -> str:
-    found = VERSION_SPEC.search(read(ROOT / "rdpflow.spec"))
-    if not found:
+    raw = VERSION_SPEC.search(read(ROOT / "rdpflow.spec"))
+    if not raw:
         raise SystemExit("rdpflow.spec 里找不到 Version:")
-    return found.group(1)
+    macro = SPEC_MACRO_DEFAULT.search(raw.group(1))
+    return macro.group(1) if macro else raw.group(1)
 
 
 def changelog_versions() -> list[str]:
