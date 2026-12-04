@@ -8,6 +8,7 @@
 
 import io
 import json
+import os
 import unittest
 import urllib.error
 from unittest.mock import patch
@@ -256,6 +257,14 @@ class ChannelTests(unittest.TestCase):
         with patch.dict(update.os.environ, {"APPIMAGE": ""}, clear=False):
             with patch.object(update.os.path, "exists", return_value=True):
                 self.assertEqual(update.detect_channel(), "flatpak")
+
+    def test_user_site_packages_is_source_not_rpm(self):
+        """pip --user 装的包在 ~/.local/…/site-packages，必须走 wheel，不是 rpm。"""
+        fake = os.path.join(os.path.expanduser("~"), ".local", "lib", "python3.15", "site-packages", "rdpflow", "update.py")
+        with patch.dict(update.os.environ, {"APPIMAGE": ""}, clear=False):
+            with patch.object(update.os.path, "exists", return_value=False):
+                with patch.object(update, "__file__", fake):
+                    self.assertEqual(update.detect_channel(), "source")
 
     def test_query_url_differs_for_source_runs(self):
         self.assertTrue(update.api_url("source").endswith("?per_page=5"))

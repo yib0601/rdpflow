@@ -241,8 +241,24 @@ def execute(plan: UpdatePlan, runner: Runner | None = None) -> None:
         run(command)
 
 
+def _tail(text: str, limit: int = 2000) -> str:
+    """只留命令输出的末尾 —— 包管理器的有效报错总在最后几行。"""
+    return text if len(text) <= limit else "…" + text[-limit:]
+
+
 def _run(command: tuple[str, ...]) -> None:
-    subprocess.run(command, check=True)
+    result = subprocess.run(
+        command,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    if result.returncode:
+        # pip/dpkg/rpm 的诊断信息在 stderr；只报退出码会让界面和日志都失去根因。
+        detail = (result.stderr or result.stdout or "").strip()
+        label = f"{Path(command[0]).name} exited with status {result.returncode}"
+        raise InstallError(f"{label}: {_tail(detail)}" if detail else label)
 
 
 def restart_command(plan: UpdatePlan) -> tuple[list[str], dict[str, str]]:

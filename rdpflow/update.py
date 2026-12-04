@@ -239,8 +239,12 @@ def detect_channel() -> str:
     if runtime.IS_FROZEN:
         return "portable"
     head = os.path.realpath(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    home = os.path.realpath(os.path.expanduser("~")) + os.sep
+    if head.startswith(home):
+        # 源码树，或 pip --user 装进 ~/.local/…/site-packages 的包；都该走 wheel。
+        return "source"
     if head.startswith(("/usr/lib/python", "/usr/lib64/python")) or "/site-packages" in head:
-        # 系统 site-packages（RPM / deb 装的）与源码树都落到这里，先按发行版猜。
+        # 系统 site-packages（RPM / deb 装的），按发行版猜包管理器。
         return "rpm" if os.path.exists("/etc/redhat-release") else "deb"
     return "source"
 

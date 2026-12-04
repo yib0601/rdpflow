@@ -7,6 +7,7 @@ runner，重启只算命令不改进程。这样在 CI 里也能把「点一下�
 
 import io
 import os
+import subprocess
 import tarfile
 import tempfile
 import unittest
@@ -155,6 +156,33 @@ class ExecuteTests(unittest.TestCase):
         seen = []
         selfupdate.execute(plan, runner=lambda command: seen.append(command))
         self.assertEqual(seen, list(plan.commands))
+
+    def test_run_surfaces_command_stderr_on_failure(self):
+        """安装失败时界面必须拿到命令的真实报错，而不只是退出码。"""
+        failed = subprocess.CompletedProcess(
+            args=("python3", "-m", "pip", "install"),
+            returncode=1,
+            stdout="",
+            stderr="ERROR: No matching distribution found for rdpflow",
+        )
+        with patch("rdpflow.selfupdate.subprocess.run", return_value=failed):
+            with self.assertRaises(selfupdate.InstallError) as caught:
+                selfupdate.execute(
+                    selfupdate.make_plan(self.asset, "source", Path("/tmp/pkg.whl"))
+                )
+        self.assertIn("exited with status 1", caught.exception.detail)
+        self.assertIn("No matching distribution found", caught.exception.detail)
+
+    def test_run_truncates_long_output(self):
+        """超长日志只留末尾，避免把界面文案撑爆。"""
+        failed = subprocess.CompletedProcess(args=("x",), returncode=1, stdout="", stderr="E" * 5000)
+        with patch("rdpflow.selfupdate.subprocess.run", return_value=failed):
+            with self.assertRaises(selfupdate.InstallError) as caught:
+                selfupdate.execute(
+                    selfupdate.make_plan(self.asset, "source", Path("/tmp/pkg.whl"))
+                )
+        self.assertLessEqual(len(caught.exception.detail), 2100)
+        self.assertIn("…" + "E" * 2000, caught.exception.detail)
 
     def test_appimage_replaces_target_and_sets_executable(self):
         with tempfile.TemporaryDirectory() as scratch:
