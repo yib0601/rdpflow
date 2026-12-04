@@ -370,11 +370,24 @@ FreeRDP，无显示器也能跑——所以 CI 里每个包装完都用它当验
 
 | 变量 | 作用 |
 |---|---|
-| `RDPFLOW_FREERDP` | 指定 FreeRDP 可执行文件（名字或绝对路径） |
+| `RDPFLOW_FREERDP` | 覆盖 FreeRDP 可执行文件（名字或绝对路径），仅在需要强制指定时使用 |
 | `RDPFLOW_CONFIG_HOME` | 覆盖配置目录（默认 `~/.config/rdpflow`，Windows 是 `%APPDATA%\rdpflow`） |
 | `XDG_CONFIG_HOME` | 同上，XDG 标准方式 |
 
-找不到 FreeRDP 时，可用 `RDPFLOW_FREERDP` 指定可执行文件：
+### FreeRDP 的选取顺序
+
+不必设环境变量。`find_freerdp()` 按以下优先级自动选择，**装了哪个包就用哪个特性**：
+
+1. `RDPFLOW_FREERDP`（显式覆盖，只在你确实要绕开自动探测时用）
+2. 随包安装到私有 prefix 的客户端，按 `runtime.FREERDP_PREFIXES` 里的顺序探测：
+   - `/opt/freerdp-floatbar/bin/xfreerdp` ← `rdpflow-freerdp-floatbar` 包
+   - `/opt/rdpflow/bin/xfreerdp` ← 预留
+3. `PATH` 里的 `xfreerdp3` → `xfreerdp` → `wfreerdp`（系统包管理器装的）
+
+第 2 步只认真实存在且可执行的文件，没装定制包时完全透明。装了
+`rdpflow-freerdp-floatbar` 后重启 RDPFlow 即生效，无需任何 wrapper 或环境变量。
+
+需要强制绕开自动探测时：
 
 ```bash
 RDPFLOW_FREERDP=/usr/local/bin/xfreerdp3 rdpflow

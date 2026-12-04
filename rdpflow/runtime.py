@@ -88,10 +88,39 @@ def freerdp_candidates() -> tuple[str, ...]:
 
     Windows 只有 wfreerdp（FreeRDP 3 的 Win32 客户端）；顺序里带上另两个是为了
     让"用户自己塞了个 xfreerdp 进 PATH"这种非常规环境也能跑。
+
+    这里只有裸名字，交给 ``shutil.which`` 在 PATH 里找。装到 PATH 之外的
+    FreeRDP（例如发行版包的私有 prefix）由 ``freerdp_preferred_paths()`` 负责。
     """
     if IS_WINDOWS:
         return ("wfreerdp", "xfreerdp3", "xfreerdp")
     return ("xfreerdp3", "xfreerdp", "wfreerdp")
+
+
+# 分发版把定制 FreeRDP 装进私有 prefix 时的固定落点。加了哪个包就用哪个二进制，
+# 不需要用户再设环境变量 —— 包管理器装完即生效才算"装了就能用"。
+FREERDP_PREFIXES = (
+    Path("/opt/freerdp-floatbar/bin"),  # rdpflow-freerdp-floatbar
+    Path("/opt/rdpflow/bin"),  # 预留：其他自带客户端的发行形态
+)
+
+
+def freerdp_preferred_paths() -> tuple[str, ...]:
+    """PATH 之外、但本机确实装了的 FreeRDP 绝对路径，按优先级排列。
+
+    只回真实存在且可执行的文件，不存在的 prefix 静默跳过 —— 大多数用户没装
+    定制包，这条路径应当完全透明。
+    """
+    if IS_WINDOWS:
+        return ()
+    found: list[str] = []
+    for prefix in FREERDP_PREFIXES:
+        for name in freerdp_candidates():
+            candidate = prefix / name
+            if candidate.is_file() and os.access(candidate, os.X_OK):
+                found.append(str(candidate))
+                break  # 同一 prefix 只用排在最前的那个客户端
+    return tuple(found)
 
 
 

@@ -56,6 +56,30 @@ class RuntimeTests(unittest.TestCase):
         self.assertTrue(runtime.asset_path("rdpflow.svg").is_file())
 
 
+class PackagedFreerdpTests(unittest.TestCase):
+    """装进私有 prefix 的定制 FreeRDP：装了就该用，不该要求用户设环境变量。"""
+
+    def test_installed_private_prefix_is_discovered(self):
+        with tempfile.TemporaryDirectory() as directory:
+            binary = Path(directory) / "xfreerdp3"
+            binary.write_text("#!/bin/sh\n", encoding="utf-8")
+            binary.chmod(0o755)
+            with patch.object(runtime, "FREERDP_PREFIXES", (Path(directory),)):
+                with patch.object(runtime, "IS_WINDOWS", False):
+                    self.assertEqual(runtime.freerdp_preferred_paths(), (str(binary),))
+
+    def test_absent_prefix_is_silently_skipped(self):
+        # 绝大多数用户没装定制包，这条探测必须完全透明。
+        with patch.object(runtime, "FREERDP_PREFIXES", (Path("/nonexistent/probe"),)):
+            with patch.object(runtime, "IS_WINDOWS", False):
+                self.assertEqual(runtime.freerdp_preferred_paths(), ())
+
+    def test_windows_never_uses_posix_prefixes(self):
+        with patch.object(runtime, "FREERDP_PREFIXES", (Path("/opt/freerdp-floatbar/bin"),)):
+            with patch.object(runtime, "IS_WINDOWS", True):
+                self.assertEqual(runtime.freerdp_preferred_paths(), ())
+
+
 class CliTests(unittest.TestCase):
     def test_self_check_reports_a_complete_platform_block(self):
         report = cli.self_check()

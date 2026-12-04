@@ -49,13 +49,18 @@ rdpflow --version                                 # 0.3.15
 
 ## 启用 dev 连接栏
 
-desktop 入口的 `Exec` 指向一个 wrapper，它设置 `RDPFLOW_FREERDP` 后启动：
+装完即生效，不需要 wrapper、不需要环境变量。`find_freerdp()` 会把
+`/opt/freerdp-floatbar/bin/xfreerdp` 排在 `PATH` 里的系统 `xfreerdp` 之前，
+所以 `rdpflow-freerdp-floatbar` 一装上，重启 RDPFlow 用的就是定制版。
+
+确认实际用的是哪个：
 
 ```bash
-#!/usr/bin/env bash
-export RDPFLOW_FREERDP=/opt/freerdp-floatbar/bin/xfreerdp
-exec /usr/bin/rdpflow "$@"
+rdpflow --self-check | grep freerdp
 ```
 
-rdpflow 的 `find_freerdp()` 读这个环境变量，优先用定制版；不设置时回退系统
-`xfreerdp`（原生小蓝条）。连接栏只在全屏模式显示（`show:fullscreen`）。
+连接栏只在全屏模式显示（`show:fullscreen`）。若要临时切回系统原版（原生小蓝条）：
+
+```bash
+RDPFLOW_FREERDP=/usr/bin/xfreerdp rdpflow
+```

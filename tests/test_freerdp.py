@@ -8,8 +8,9 @@ import threading
 import time
 import unittest
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
+from rdpflow import runtime
 from rdpflow.freerdp import (
     SESSION_ENV,
     STOP_GRACE_SECONDS,
@@ -17,6 +18,7 @@ from rdpflow.freerdp import (
     FreeRDPLauncher,
     SessionHandle,
     build_arguments,
+    find_freerdp,
     reap_stale_sessions,
     stale_session_pids,
 )
@@ -328,6 +330,38 @@ class SessionHygieneTests(unittest.TestCase):
             self.assertEqual(leftover.wait(timeout=5), -signal.SIGTERM)
         if leftover.poll() is None:
             leftover.kill()
+
+
+class FindFreeRDPTests(unittest.TestCase):
+    """选择可执行文件的优先级：显式指定 → 随包安装 → PATH。"""
+
+    def test_packaged_client_wins_over_path(self):
+        """装了 rdpflow-freerdp-floatbar 就该用它的连接栏。
+
+        这是「安装什么版本就用对应特性」的实现前提：包管理器把定制客户端放进
+        私有 prefix 后，用户不该再写环境变量才算生效。
+        """
+        with patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("RDPFLOW_FREERDP", None)
+            with patch.object(
+                runtime, "freerdp_preferred_paths", return_value=("/opt/probe/xfreerdp3",)
+            ):
+                self.assertEqual(find_freerdp(), "/opt/probe/xfreerdp3")
+
+    def test_explicit_override_still_beats_the_packaged_client(self):
+        with patch.dict(os.environ, {"RDPFLOW_FREERDP": "/opt/explicit/xfreerdp"}):
+            with patch.object(
+                runtime, "freerdp_preferred_paths", return_value=("/opt/probe/xfreerdp3",)
+            ):
+                with patch.object(Path, "is_file", return_value=True):
+                    self.assertEqual(find_freerdp(), "/opt/explicit/xfreerdp")
+
+    def test_path_is_the_fallback_when_no_packaged_client_exists(self):
+        with patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("RDPFLOW_FREERDP", None)
+            with patch.object(runtime, "freerdp_preferred_paths", return_value=()):
+                with patch("shutil.which", return_value="/usr/bin/xfreerdp"):
+                    self.assertEqual(find_freerdp(), "/usr/bin/xfreerdp")
 
 
 if __name__ == "__main__":

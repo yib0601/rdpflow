@@ -53,6 +53,11 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="0.3.18" date="2026-12-04">
+      <description>
+        <p>A FreeRDP client installed by a companion package (for example rdpflow-freerdp-floatbar under /opt/freerdp-floatbar) is now detected and used automatically. Installing the package is enough; setting RDPFLOW_FREERDP is no longer required.</p>
+      </description>
+    </release>
     <release version="0.3.17" date="2026-12-04">
       <description>
         <p>The in-session connection bar now scales its size and font with the system DPI, so it stays proportional on high-DPI displays instead of appearing half-sized.</p>

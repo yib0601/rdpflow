@@ -3,6 +3,18 @@
 本文件格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.3.18] - 2026-12-04
+
+### Fixed
+
+- **装了定制 FreeRDP 包却不生效，必须手设环境变量**：`find_freerdp()` 原来只认
+  `RDPFLOW_FREERDP` 和 `PATH` 里的裸名字，而 `rdpflow-freerdp-floatbar` 把客户端
+  装在 `/opt/freerdp-floatbar/bin/`（不在 PATH），装完仍回退到系统 `xfreerdp`，
+  连接栏还是原生蓝条。现在按「显式指定 → 随包安装 → PATH」三级解析：新增
+  `runtime.freerdp_preferred_paths()` 探测 `FREERDP_PREFIXES` 下真实可执行的
+  客户端，装了什么包就用什么特性，环境变量降级为「临时绕开自动探测」。
+  没装定制包时该探测返回空元组，行为与之前完全一致。
+
 ## [0.3.17] - 2026-12-04
 
 ### Changed

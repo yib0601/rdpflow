@@ -50,6 +50,12 @@ def _spawn_flags() -> int:
 
 
 def find_freerdp() -> str:
+    """按「显式指定 → 随包安装 → PATH」的顺序决定用哪个 FreeRDP。
+
+    随包安装的定制客户端（``/opt/freerdp-floatbar``）排在 PATH 之前：用户装了
+    那个包就是要用它的连接栏，让他再去写环境变量才算生效是多余的。PATH 只作
+    兜底，覆盖"系统包管理器装的 freerdp"这种最常见情况。
+    """
     override = os.environ.get("RDPFLOW_FREERDP")
     if override:
         resolved = shutil.which(override) or (
@@ -60,6 +66,9 @@ def find_freerdp() -> str:
                 _("找不到 RDPFLOW_FREERDP 指定的程序：{path}").format(path=override)
             )
         return resolved
+    packaged = runtime.freerdp_preferred_paths()
+    if packaged:
+        return packaged[0]
     for candidate in runtime.freerdp_candidates():
         resolved = shutil.which(candidate)
         if resolved:
