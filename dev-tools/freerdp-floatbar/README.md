@@ -41,12 +41,40 @@ rdpflow 是 Adw 单实例应用，GTK 默认关窗后常驻后台。这样下次
 就一直用系统 xfreerdp（蓝色小条）。`RDPFlowApplication.do_activate` 给窗口连
 `close-request`，关闭时 `destroy()` + `quit()`，保证下次是全新实例重新解析。
 
-## 图标花屏：xbm 尺寸必须匹配
-把 `FLOATBAR_BUTTON_WIDTH` 从 24 放大到 40 后，两端图标会花屏。原因：
-`XCreateBitmapFromData()` 按 `FLOATBAR_BUTTON_WIDTH` 解析 xbm 位图数据，但内置
-xbm 是 24×24，按 40 读会越界读内存。修复：新增 `FLOATBAR_ICON_SIZE=24`，图标按
-真实 24×24 绘制，用 `FLOATBAR_ICON_OFFSET=(40-24)/2=8` 居中放进 40 按钮。
-`XCreateBitmapFromData` 和 `XCopyPlane` 两处都要用 ICON_SIZE，目标坐标用 OFFSET。
+## 图标花屏 / 2x DPI 段错误：xbm 尺寸必须与传入尺寸一致
+内置 `resource/*.xbm` 是 24×24（72 字节）。`XCreateBitmapFromData()` 不看 xbm 自报
+尺寸，它按传入的 `width×height` 从数据指针读 `bytes_per_line*height` 字节。
+
+图标盒随 DPI 变（`icon_size = btn_width*6/10`：96dpi → 38，192dpi → 76）。把 24×24
+的数组按这个尺寸直接传进去就是越界读。上一版还叠了「按钮宽度再乘一次 dpi_scale」
+的错，192dpi 下 `icon_size` 是 163，要读 3.4KB —— 直接越过 `.data` 映射末尾
+（`0x4cf000`）撞进未映射页：`Caught signal '段错误' [11]`，栈
+`XPutImage ← XCreateBitmapFromData ← xf_floatbar_button_event_expose`，退出码 -11，
+也就是"高分屏一连就崩"。96dpi 只越界 118 字节，`.bss` 垫着不崩，但图标花屏。
+
+现态：`xf_floatbar_scale_icon()` 用最近邻把 24×24 放成 `icon_size×icon_size` 的堆
+缓冲区，再交给 `XCreateBitmapFromData`；`XCopyPlane` 按 `icon_size` 拷、按
+`icon_offset` 居中。传多大就只读多大，任何 DPI 都不会再越界。
+
+复现/验证（不动真实会话，Xvfb 里 3072×1920）：
+```bash
+# 伪装 XGetDefault("Xft","dpi")=="192"，等价于 GNOME 200%
+cat > /tmp/dpishim.c <<'EOF'
+#include <string.h>
+const char* XGetDefault(void* d, const char* p, const char* n);
+const char* XGetDefault(void* d, const char* p, const char* n)
+{ (void)d; return (p && n && !strcmp(p,"Xft") && !strcmp(n,"dpi")) ? "192" : 0; }
+EOF
+gcc -shared -fPIC -o /tmp/dpishim.so /tmp/dpishim.c
+Xvfb :99 -screen 0 3072x1920x24 &
+DISPLAY=:99 LD_PRELOAD=/tmp/dpishim.so xfreerdp ... /f    # 修复前 exit 139，修复后正常
+```
+判据：图标暗像素高度在 96dpi 是 14px、192dpi 是 28px（正好 2×），且进程不退。
+
+## 按钮比条还高：btn_width 不要二次乘 dpi_scale
+`bar_height` 已经乘过 `dpi_scale`，`btn_width = (bar_height - 8) * dpi_scale` 在
+192dpi 下会给出 272px 的按钮塞进 144px 的条。只在 8px 内边距上乘 DPI：
+`btn_width = bar_height - (int)(8 * dpi_scale)`。
 
 ## 必须开 WITH_CAIRO=ON
 rdpflow 的默认画质档位下发 `/smart-sizing:on`（客户端智能缩放）。如果定制版
@@ -104,5 +132,5 @@ tarball 编一份 `xfreerdp3` 装进 `/app/bin`，而 `find_freerdp()` 的首选
 
 ## 未做
 - 圆角：需改 shape mask（XShapeCombineMask 的 XFillPolygon → XFillArc + 双缓冲）
-- 图标：xbm 24×24 空白边距大，放大到 40 需重画
+- 图标：xbm 24×24 空白边距大，现在是最近邻放大成方块像素；想要细腻边缘要重画位图
 - 维护：FreeRDP 升级后需 rebase 本补丁

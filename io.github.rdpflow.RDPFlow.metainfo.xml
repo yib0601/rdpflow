@@ -53,6 +53,12 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="0.3.20" date="2026-12-04">
+      <description>
+        <p>The bundled connection-bar client no longer crashes at session start on a display scaled to 200%. The bar icons grow with the system DPI, but the icon bitmap was still read at its fixed 24x24 size, so the over-read ran past the end of the mapped data segment and killed the client with SIGSEGV; the source bitmap is now scaled to the exact icon box before use.</p>
+        <p>The bar buttons are no longer scaled by the DPI twice, which used to make them taller than the bar itself on high-DPI displays.</p>
+      </description>
+    </release>
     <release version="0.3.19" date="2026-12-04">
       <description>
         <p>The Flatpak build now applies the connection-bar patch when it compiles FreeRDP. Without it the bundled client kept upstream's dark blue bar, and because the sandbox cannot see /opt/freerdp-floatbar, installing the custom client on the host had no effect inside Flatpak.</p>

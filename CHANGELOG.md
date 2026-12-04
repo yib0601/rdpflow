@@ -3,6 +3,21 @@
 本文件格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.3.20] - 2026-12-04
+
+### Fixed
+
+- **高分屏（系统缩放 200%）下全屏会话一连就段错误**：定制 `xfreerdp` 把连接栏
+  图标盒按 `Xft.dpi` 放大（192dpi → 163px），而 `XCreateBitmapFromData()` 拿到的
+  仍是固定 24×24、72 字节的 xbm 数组，它按传入尺寸去读 3.4KB —— 一路读过 `.data`
+  段末尾的未映射页，死在 `XPutImage` 里（`Caught signal '段错误' [11]`、退出码
+  -11，调用栈 `XPutImage ← XCreateBitmapFromData ← xf_floatbar_button_event_expose`）。
+  现在先把 xbm 用最近邻放大成 `icon_size×icon_size` 的堆缓冲区再建位图，传多大就
+  只读多大；同一处也就是上一版"图标花屏"的越界读。
+- **2x DPI 下连接栏按钮被二次放大**：`btn_width = (bar_height - 8) * dpi_scale`，
+  而 `bar_height` 本身已经乘过 `dpi_scale`，144px 高的条里塞进 272px 的按钮。
+  改为只在 8px 内边距上乘 DPI。
+
 ## [0.3.19] - 2026-12-04
 
 ### Fixed

@@ -5,8 +5,8 @@
 
 Name:           rdpflow
 # 版本号可被 build-rpm.sh 的 --define "version <v>" 覆盖；未传时用这里的默认值。
-# 写死会导致「源码已经 0.3.19、打出来的包还是 0.3.17」，装完行为与源码不符。
-Version:        %{!?version:0.3.19}%{?version}
+# 写死会导致「源码已经 0.3.20、打出来的包还是 0.3.17」，装完行为与源码不符。
+Version:        %{!?version:0.3.20}%{?version}
 # 构建号由 build-rpm.sh 通过 --define build_release=<n> 传入（RELEASE 环境变量），
 # 未传时回到 1。用自定义宏名而不是 rpm 内建的 release 宏：后者被 --define 时
 # 直接报「宏中存在空内容」，构建中断。
@@ -129,6 +129,9 @@ fi
 %{_metainfodir}/io.github.rdpflow.RDPFlow.metainfo.xml
 
 %changelog
+* Thu Dec 04 2026 RDPFlow contributors <yib0601@qq.com> - 0.3.20-1
+- Point the client at rdpflow-freerdp-floatbar 3.33.1-3, which fixes the SIGSEGV when the connection bar icons scale with a 2x DPI (the icon bitmap was read past its 24x24 source array).
+
 * Thu Dec 04 2026 RDPFlow contributors <yib0601@qq.com> - 0.3.19-2
 - Drop the hard dependency on the distribution freerdp package so the system client can be removed entirely; the custom /opt/freerdp-floatbar build is the supported client and is now only recommended.
 

@@ -1,6 +1,6 @@
---- a/client/X11/xf_floatbar.c	2026-12-04 12:53:01.425035701 +0800
-+++ b/client/X11/xf_floatbar.c	2026-12-04 12:53:01.427035690 +0800
-@@ -35,14 +35,21 @@
+--- a/client/X11/xf_floatbar.c
++++ b/client/X11/xf_floatbar.c
+@@ -35,14 +35,23 @@
  #include <freerdp/log.h>
  #define TAG CLIENT_TAG("x11")
  
@@ -27,10 +27,12 @@
 +/* Font XLFD with a %d placeholder for the pixel size, filled at runtime. */
 +#define FLOATBAR_FONT_FMT "-misc-liberation sans-bold-r-normal--%d-*-*-*-*-*-*-*"
 +#define FLOATBAR_FONT_FALLBACK "fixed"
++/* RDPFlow custom: true size of the bundled resource/*.xbm icon bitmaps. */
++#define FLOATBAR_XBM_ICON_SIZE 24
  
  #define XF_FLOATBAR_FLAG_POSITION_MASK 0x00C0
  #define XF_FLOATBAR_FLAG_POSITION_LEFT 0x0040
-@@ -77,6 +84,12 @@
+@@ -77,6 +86,12 @@
  	int y;
  	int width;
  	int height;
@@ -43,7 +45,7 @@
  	int mode;
  	int last_motion_x_root;
  	int last_motion_y_root;
-@@ -166,7 +179,7 @@
+@@ -166,7 +181,7 @@
  	if (!floatbar->locked)
  	{
  		if ((floatbar->mode == XF_FLOATBAR_MODE_NONE) && (floatbar->last_motion_y_root > 10) &&
@@ -52,7 +54,7 @@
  		{
  			floatbar->y = floatbar->y - 1;
  			LogDynAndXMoveWindow(xfc->log, xfc->display, floatbar->handle, floatbar->x,
-@@ -202,6 +215,64 @@
+@@ -202,6 +217,72 @@
  	if (status != 1)
  		return FALSE;
  
@@ -89,9 +91,17 @@
 +	if (bar_height > (int)(FLOATBAR_MAX_HEIGHT * dpi_scale))
 +		bar_height = (int)(FLOATBAR_MAX_HEIGHT * dpi_scale);
 +	floatbar->height = bar_height;
-+	floatbar->btn_width = (int)((bar_height - 8) * dpi_scale);
++	/* bar_height already carries dpi_scale; scaling the button again turns a
++	 * 144px bar into 272px buttons that no longer fit inside it. */
++	floatbar->btn_width = bar_height - (int)(8 * dpi_scale);
++	if (floatbar->btn_width < 8)
++		floatbar->btn_width = 8;
 +	floatbar->border = (int)(bar_height / 2);
 +	floatbar->icon_size = (int)(floatbar->btn_width * 6 / 10);
++	if (floatbar->icon_size < 4)
++		floatbar->icon_size = 4;
++	if (floatbar->icon_size > floatbar->btn_width)
++		floatbar->icon_size = floatbar->btn_width;
 +	floatbar->icon_offset = (floatbar->btn_width - floatbar->icon_size) / 2;
 +	floatbar->title_y = (int)(bar_height * 7 / 10);
 +
@@ -117,7 +127,7 @@
  	switch (floatbar->flags & XF_FLOATBAR_FLAG_POSITION_MASK)
  	{
  		case XF_FLOATBAR_FLAG_POSITION_LEFT:
-@@ -209,11 +280,11 @@
+@@ -209,11 +290,11 @@
  			break;
  
  		case XF_FLOATBAR_FLAG_POSITION_RIGHT:
@@ -131,7 +141,7 @@
  			break;
  	}
  
-@@ -224,13 +295,14 @@
+@@ -224,13 +305,14 @@
  	floatbar->y = 0;
  
  	if (((floatbar->flags & 0x0004) == 0) && !floatbar->locked)
@@ -151,7 +161,7 @@
  	floatbar->mode = XF_FLOATBAR_MODE_NONE;
  	floatbar->buttons[0] = xf_floatbar_new_button(floatbar, XF_FLOATBAR_BUTTON_CLOSE);
  	floatbar->buttons[1] = xf_floatbar_new_button(floatbar, XF_FLOATBAR_BUTTON_RESTORE);
-@@ -281,7 +353,7 @@
+@@ -281,7 +363,7 @@
  
  		/* If default is hidden (and not sticky) don't show on fullscreen state changes */
  		if (((floatbar->flags & 0x0004) == 0) && !floatbar->locked)
@@ -160,7 +170,7 @@
  
  		xf_floatbar_hide_and_show(floatbar);
  	}
-@@ -309,22 +381,22 @@
+@@ -309,22 +391,22 @@
  	switch (type)
  	{
  		case XF_FLOATBAR_BUTTON_CLOSE:
@@ -187,7 +197,7 @@
  			button->onclick = xf_floatbar_button_onclick_locked;
  			break;
  
-@@ -336,7 +408,7 @@
+@@ -336,7 +418,7 @@
  	button->focus = FALSE;
  	button->handle =
  	    LogDynAndXCreateWindow(floatbar->xfc->log, floatbar->xfc->display, floatbar->handle,
@@ -196,7 +206,7 @@
  	                           CopyFromParent, InputOutput, CopyFromParent, 0, nullptr);
  	LogDynAndXSelectInput(floatbar->xfc->log, floatbar->xfc->display, button->handle,
  	                      ExposureMask | ButtonPressMask | ButtonReleaseMask | FocusChangeMask |
-@@ -376,20 +448,8 @@
+@@ -376,20 +458,8 @@
  	floatbar->xfc = xfc;
  	floatbar->locked = (flags & 0x0002) != 0;
  	xf_floatbar_toggle_fullscreen(floatbar, FALSE);
@@ -219,7 +229,7 @@
  	return floatbar;
  fail:
  	WINPR_PRAGMA_DIAG_PUSH
-@@ -441,10 +501,10 @@
+@@ -441,10 +511,10 @@
  	shape[0].y = 0;
  	shape[1].x = WINPR_ASSERTING_INT_CAST(short, floatbar->width);
  	shape[1].y = 0;
@@ -234,7 +244,7 @@
  	shape[4].x = shape[0].x;
  	shape[4].y = shape[0].y;
  	/* points for drawing the border of the floatbar */
-@@ -481,15 +541,20 @@
+@@ -481,15 +551,20 @@
  	                        xf_floatbar_get_color(floatbar, FLOATBAR_COLOR_FOREGROUND));
  
  	WINPR_ASSERT(len <= INT32_MAX / 2);
@@ -259,7 +269,7 @@
  	}
  	LogDynAndXFreeGC(floatbar->xfc->log, display, gc);
  	LogDynAndXFreeGC(floatbar->xfc->log, display, shape_gc);
-@@ -528,17 +593,17 @@
+@@ -528,17 +603,17 @@
  		{
  			case XF_FLOATBAR_BUTTON_CLOSE:
  				button->x =
@@ -280,16 +290,76 @@
  				break;
  
  			default:
-@@ -598,7 +663,7 @@
+@@ -552,6 +627,45 @@
+ 	}
+ }
+ 
++/* RDPFlow custom: the bundled icons are 24x24 xbm bitmaps, but the icon box is
++ * derived from the DPI-aware bar height. XCreateBitmapFromData() reads
++ * width*height bits from the buffer it is handed, so passing the (usually
++ * larger) box size while pointing at a 24x24 array runs off the end of that
++ * array: the icons came out garbled, and once the over-read crossed into an
++ * unmapped page the client died in XPutImage with SIGSEGV. Expand the source
++ * bitmap into a buffer of exactly the target size instead. */
++static unsigned char* xf_floatbar_scale_icon(const unsigned char* src, int dst_size)
++{
++	const int src_size = FLOATBAR_XBM_ICON_SIZE;
++	const size_t src_stride = (size_t)(src_size + 7) / 8;
++	const size_t dst_stride = (size_t)(dst_size + 7) / 8;
++
++	if (!src || (dst_size <= 0))
++		return nullptr;
++
++	unsigned char* dst = (unsigned char*)calloc(dst_stride * (size_t)dst_size, 1);
++
++	if (!dst)
++		return nullptr;
++
++	for (int y = 0; y < dst_size; y++)
++	{
++		const int sy = (int)((int64_t)y * src_size / dst_size);
++
++		for (int x = 0; x < dst_size; x++)
++		{
++			const int sx = (int)((int64_t)x * src_size / dst_size);
++			const unsigned char bit = (unsigned char)(
++			    (src[(size_t)sy * src_stride + (size_t)(sx / 8)] >> (sx % 8)) & 0x01);
++
++			if (bit != 0)
++				dst[(size_t)y * dst_stride + (size_t)(x / 8)] |= (unsigned char)(1u << (x % 8));
++		}
++	}
++
++	return dst;
++}
++
+ static void xf_floatbar_button_event_expose(xfFloatbar* floatbar, Window window)
+ {
+ 	xfFloatbarButton* button = xf_floatbar_get_button(floatbar, window);
+@@ -597,8 +711,20 @@
+ 			break;
  	}
  
- 	pattern = XCreateBitmapFromData(xfc->display, button->handle, (const char*)bits,
+-	pattern = XCreateBitmapFromData(xfc->display, button->handle, (const char*)bits,
 -	                                FLOATBAR_BUTTON_WIDTH, FLOATBAR_BUTTON_WIDTH);
-+	                                floatbar->icon_size, floatbar->icon_size);
++	{
++		const int icon_size = floatbar->icon_size;
++		unsigned char* icon = xf_floatbar_scale_icon(bits, icon_size);
++
++		if (!icon)
++		{
++			LogDynAndXFreeGC(xfc->log, xfc->display, gc);
++			return;
++		}
++
++		pattern = XCreateBitmapFromData(xfc->display, button->handle, (const char*)icon,
++		                                (unsigned int)icon_size, (unsigned int)icon_size);
++		free(icon);
++	}
  
  	if (!(button->focus))
  		LogDynAndXSetForeground(floatbar->xfc->log, xfc->display, gc,
-@@ -609,8 +674,8 @@
+@@ -609,8 +735,8 @@
  
  	LogDynAndXSetBackground(xfc->log, xfc->display, gc,
  	                        xf_floatbar_get_color(floatbar, FLOATBAR_COLOR_FOREGROUND));
@@ -300,7 +370,7 @@
  	LogDynAndXFreePixmap(xfc->log, xfc->display, pattern);
  	LogDynAndXFreeGC(xfc->log, xfc->display, gc);
  }
-@@ -649,9 +714,9 @@
+@@ -649,9 +775,9 @@
  	switch (event->button)
  	{
  		case Button1:
@@ -312,7 +382,7 @@
  				floatbar->mode = XF_FLOATBAR_MODE_RESIZE_RIGHT;
  			else
  				floatbar->mode = XF_FLOATBAR_MODE_DRAGGING;
-@@ -770,7 +835,7 @@
+@@ -770,7 +896,7 @@
  	}
  	else
  	{

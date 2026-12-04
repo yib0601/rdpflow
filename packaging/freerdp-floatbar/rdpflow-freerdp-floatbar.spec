@@ -1,6 +1,6 @@
 Name:           rdpflow-freerdp-floatbar
 Version:        3.33.1
-Release:        2%{?dist}
+Release:        3%{?dist}
 Summary:        Custom FreeRDP X11 client with light flat oversized floatbar for RDPFlow
 License:        Apache-2.0
 URL:            https://github.com/FreeRDP/FreeRDP
@@ -34,6 +34,11 @@ done
 /opt/freerdp-floatbar/lib64/libwinpr3.so.3.33.1
 
 %changelog
+* Thu Dec 04 2026 RDPFlow contributors <yib0601@qq.com> - 3.33.1-3
+- Fix SIGSEGV on 2x DPI: the icon box scaled with Xft.dpi (163 px at 192 dpi) but XCreateBitmapFromData still read the fixed 24x24 xbm array, running ~3.4 KB past the end of .data and faulting inside XPutImage.
+- Scale the source bitmap into a buffer of exactly the icon box size before creating it.
+- Stop scaling the button width by dpi a second time: bar height already carries dpi_scale, so a 144 px bar got 272 px buttons.
+
 * Thu Dec 04 2026 RDPFlow contributors <yib0601@qq.com> - 3.33.1-2
 - Rebuild from the DPI-adaptive client: height/font now follow Xft.dpi instead of fixed pixels.
 
