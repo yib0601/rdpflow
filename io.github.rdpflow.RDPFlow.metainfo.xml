@@ -53,6 +53,12 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="0.3.17" date="2026-12-04">
+      <description>
+        <p>The in-session connection bar now scales its size and font with the system DPI, so it stays proportional on high-DPI displays instead of appearing half-sized.</p>
+        <p>Update failures now surface the package manager's real error message instead of only an exit code, and pip --user installations are handled as wheel/source updates rather than distribution packages.</p>
+      </description>
+    </release>
     <release version="0.3.9" date="2026-12-03">
       <description>
         <p>The session bar now anchors to its own X11 window ID instead of looking it up by title, so a rewritten or duplicated window title no longer leaves the bar stuck in the middle of the screen and always visible.</p>

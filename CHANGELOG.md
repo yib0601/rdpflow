@@ -3,7 +3,7 @@
 本文件格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
-## [0.3.17-dev] - 2026-12-03
+## [0.3.17] - 2026-12-04
 
 ### Changed
 
@@ -11,6 +11,16 @@
   基线）从 `Xft.dpi` 推算，`dpi_scale = Xft.dpi / 96`。高 DPI 屏（192dpi，
   GNOME 缩放 2）整条和字号自动翻倍，不再写死像素。此前高分屏上整条比系统 UI
   小一半。改用 `XGetDefault(display, "Xft", "dpi")`（纯 Xlib，无需 Xft 库）。
+
+### Fixed
+
+- **更新安装失败只报退出码，界面拿不到根因**：`selfupdate._run` 原来用
+  `subprocess.run(check=True)`，pip/dpkg/rpm 的有效诊断在 stderr，异常里却只剩
+  退出码。现在捕获输出，失败时把 stderr（回退 stdout）末尾 2000 字符连同退出码
+  一起抛进 `InstallError`，超长日志截断避免撑爆界面文案。
+- **pip --user 装的包被误判成 rpm 通道**：`detect_channel` 原来把源码树和系统
+  site-packages 都归到 `/site-packages` 分支，按发行版猜成 rpm。`~/.local/…/site-packages`
+  的 `pip --user` 安装现在优先判为 source，走 wheel 更新。
 
 ## [0.3.16-dev] - 2026-12-03
 
