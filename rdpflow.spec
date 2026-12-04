@@ -6,7 +6,7 @@
 Name:           rdpflow
 # 版本号可被 build-rpm.sh 的 --define "version <v>" 覆盖；未传时用这里的默认值。
 # 写死会导致「源码已经 0.3.20、打出来的包还是 0.3.17」，装完行为与源码不符。
-Version:        %{!?version:0.3.20}%{?version}
+Version:        %{!?version:0.3.21}%{?version}
 # 构建号由 build-rpm.sh 通过 --define build_release=<n> 传入（RELEASE 环境变量），
 # 未传时回到 1。用自定义宏名而不是 rpm 内建的 release 宏：后者被 --define 时
 # 直接报「宏中存在空内容」，构建中断。
@@ -32,7 +32,9 @@ Requires:       libsecret
 # 装进 /opt/freerdp-floatbar 的定制版（浅色自适应连接栏）。留着 Requires 会让
 # 系统原版 freerdp 永远卸不掉，而它正是"连接栏还是蓝色小框"的来源。
 # 定制客户端由 rdpflow-dev 元包拉入；裸装 rdpflow 时仅作建议提示。
-Recommends:     rdpflow-freerdp-floatbar
+# 下限必须是带 2x DPI 修复的构建：不带下限时 dnf 认为已有的旧客户端已满足建议，
+# 只升 rdpflow 不升客户端，200% 缩放下还是一连就段错误。
+Recommends:     rdpflow-freerdp-floatbar >= 3.33.1-3
 Requires:       hicolor-icon-theme
 # PyGObject 在 import Gtk 时要 cairo-1.0.typelib，gtk4 并不把它当硬依赖拉进来
 # （实测 fedora:44 上装完 gtk4 + python3-gobject 仍报
@@ -129,6 +131,9 @@ fi
 %{_metainfodir}/io.github.rdpflow.RDPFlow.metainfo.xml
 
 %changelog
+* Thu Dec 04 2026 RDPFlow contributors <yib0601@qq.com> - 0.3.21-1
+- Require the custom client to be at least 3.33.1-3: an unbounded "Recommends" let dnf keep an older client when only rdpflow was upgraded, so a machine could run 0.3.20 with a client that still segfaults at 200% DPI.
+
 * Thu Dec 04 2026 RDPFlow contributors <yib0601@qq.com> - 0.3.20-1
 - Point the client at rdpflow-freerdp-floatbar 3.33.1-3, which fixes the SIGSEGV when the connection bar icons scale with a 2x DPI (the icon bitmap was read past its 24x24 source array).
 

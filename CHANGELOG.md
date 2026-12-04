@@ -3,6 +3,21 @@
 本文件格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.3.21] - 2026-12-04
+
+### Fixed
+
+- **只升 rdpflow 不升客户端，200% 缩放下照样一连就段错误**：`Recommends:
+  rdpflow-freerdp-floatbar` 没有版本下限，dnf 认为机器上已有的 3.33.1-2 已满足
+  建议，于是主包升到 0.3.20、客户端却还是没修复的那版 —— 表现就是
+  `XPutImage ← XCreateBitmapFromData ← xf_floatbar_button_event_expose`、
+  退出码 -11，和 0.3.20 修掉的那个完全一样。现态 `Recommends: ... >= 3.33.1-3`。
+- **定制客户端包的"新构建号发旧二进制"**：`rdpflow-freerdp-floatbar.spec` 的
+  `%install` 直接从已装的 `/opt/freerdp-floatbar` 取件，源码树的补丁改了却没重编
+  时，打出来的包仍是旧代码。补丁现在在 `create_floatbar()` 里带一行
+  `rdpflow-floatbar-stamp:4`（`strings` 与客户端日志都能看到），spec 的 `%check`
+  装箱前断言它在，否则构建失败。
+
 ## [0.3.20] - 2026-12-04
 
 ### Fixed

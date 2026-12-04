@@ -1,6 +1,6 @@
 --- a/client/X11/xf_floatbar.c
 +++ b/client/X11/xf_floatbar.c
-@@ -35,14 +35,23 @@
+@@ -35,14 +35,28 @@
  #include <freerdp/log.h>
  #define TAG CLIENT_TAG("x11")
  
@@ -12,6 +12,11 @@
 -#define FLOATBAR_COLOR_BACKGROUND "RGB:31/6c/a9"
 -#define FLOATBAR_COLOR_BORDER "RGB:75/9a/c8"
 -#define FLOATBAR_COLOR_FOREGROUND "RGB:FF/FF/FF"
++/* RDPFlow custom: build stamp. It ends up both in `strings` output and in the
++ * client log, so packaging can assert that the binary it is about to ship really
++ * carries this patch instead of quietly repackaging a stale build. */
++#define RDPFLOW_FLOATBAR_STAMP "rdpflow-floatbar-stamp:4"
++
 +/* RDPFlow custom: light flat oversized floatbar (mstsc-like).
 + * All metrics are derived from the session width at runtime (see create_floatbar),
 + * not fixed pixels, so the bar and its font scale with the remote desktop. */
@@ -32,7 +37,7 @@
  
  #define XF_FLOATBAR_FLAG_POSITION_MASK 0x00C0
  #define XF_FLOATBAR_FLAG_POSITION_LEFT 0x0040
-@@ -77,6 +86,12 @@
+@@ -77,6 +91,12 @@
  	int y;
  	int width;
  	int height;
@@ -45,7 +50,7 @@
  	int mode;
  	int last_motion_x_root;
  	int last_motion_y_root;
-@@ -166,7 +181,7 @@
+@@ -166,7 +186,7 @@
  	if (!floatbar->locked)
  	{
  		if ((floatbar->mode == XF_FLOATBAR_MODE_NONE) && (floatbar->last_motion_y_root > 10) &&
@@ -54,7 +59,7 @@
  		{
  			floatbar->y = floatbar->y - 1;
  			LogDynAndXMoveWindow(xfc->log, xfc->display, floatbar->handle, floatbar->x,
-@@ -202,6 +217,72 @@
+@@ -202,6 +222,74 @@
  	if (status != 1)
  		return FALSE;
  
@@ -104,6 +109,8 @@
 +		floatbar->icon_size = floatbar->btn_width;
 +	floatbar->icon_offset = (floatbar->btn_width - floatbar->icon_size) / 2;
 +	floatbar->title_y = (int)(bar_height * 7 / 10);
++	WLog_INFO(TAG, "%s bar=%dx%d button=%d icon=%d dpi=%.2f", RDPFLOW_FLOATBAR_STAMP, bar_width,
++	          bar_height, floatbar->btn_width, floatbar->icon_size, dpi_scale);
 +
 +	/* RDPFlow custom: build the font XLFD with a size derived from bar height,
 +	 * so the title scales with the bar. Fall back to core "fixed" if absent. */
@@ -127,7 +134,7 @@
  	switch (floatbar->flags & XF_FLOATBAR_FLAG_POSITION_MASK)
  	{
  		case XF_FLOATBAR_FLAG_POSITION_LEFT:
-@@ -209,11 +290,11 @@
+@@ -209,11 +297,11 @@
  			break;
  
  		case XF_FLOATBAR_FLAG_POSITION_RIGHT:
@@ -141,7 +148,7 @@
  			break;
  	}
  
-@@ -224,13 +305,14 @@
+@@ -224,13 +312,14 @@
  	floatbar->y = 0;
  
  	if (((floatbar->flags & 0x0004) == 0) && !floatbar->locked)
@@ -161,7 +168,7 @@
  	floatbar->mode = XF_FLOATBAR_MODE_NONE;
  	floatbar->buttons[0] = xf_floatbar_new_button(floatbar, XF_FLOATBAR_BUTTON_CLOSE);
  	floatbar->buttons[1] = xf_floatbar_new_button(floatbar, XF_FLOATBAR_BUTTON_RESTORE);
-@@ -281,7 +363,7 @@
+@@ -281,7 +370,7 @@
  
  		/* If default is hidden (and not sticky) don't show on fullscreen state changes */
  		if (((floatbar->flags & 0x0004) == 0) && !floatbar->locked)
@@ -170,7 +177,7 @@
  
  		xf_floatbar_hide_and_show(floatbar);
  	}
-@@ -309,22 +391,22 @@
+@@ -309,22 +398,22 @@
  	switch (type)
  	{
  		case XF_FLOATBAR_BUTTON_CLOSE:
@@ -197,7 +204,7 @@
  			button->onclick = xf_floatbar_button_onclick_locked;
  			break;
  
-@@ -336,7 +418,7 @@
+@@ -336,7 +425,7 @@
  	button->focus = FALSE;
  	button->handle =
  	    LogDynAndXCreateWindow(floatbar->xfc->log, floatbar->xfc->display, floatbar->handle,
@@ -206,7 +213,7 @@
  	                           CopyFromParent, InputOutput, CopyFromParent, 0, nullptr);
  	LogDynAndXSelectInput(floatbar->xfc->log, floatbar->xfc->display, button->handle,
  	                      ExposureMask | ButtonPressMask | ButtonReleaseMask | FocusChangeMask |
-@@ -376,20 +458,8 @@
+@@ -376,20 +465,8 @@
  	floatbar->xfc = xfc;
  	floatbar->locked = (flags & 0x0002) != 0;
  	xf_floatbar_toggle_fullscreen(floatbar, FALSE);
@@ -229,7 +236,7 @@
  	return floatbar;
  fail:
  	WINPR_PRAGMA_DIAG_PUSH
-@@ -441,10 +511,10 @@
+@@ -441,10 +518,10 @@
  	shape[0].y = 0;
  	shape[1].x = WINPR_ASSERTING_INT_CAST(short, floatbar->width);
  	shape[1].y = 0;
@@ -244,7 +251,7 @@
  	shape[4].x = shape[0].x;
  	shape[4].y = shape[0].y;
  	/* points for drawing the border of the floatbar */
-@@ -481,15 +551,20 @@
+@@ -481,15 +558,20 @@
  	                        xf_floatbar_get_color(floatbar, FLOATBAR_COLOR_FOREGROUND));
  
  	WINPR_ASSERT(len <= INT32_MAX / 2);
@@ -269,7 +276,7 @@
  	}
  	LogDynAndXFreeGC(floatbar->xfc->log, display, gc);
  	LogDynAndXFreeGC(floatbar->xfc->log, display, shape_gc);
-@@ -528,17 +603,17 @@
+@@ -528,17 +610,17 @@
  		{
  			case XF_FLOATBAR_BUTTON_CLOSE:
  				button->x =
@@ -290,7 +297,7 @@
  				break;
  
  			default:
-@@ -552,6 +627,45 @@
+@@ -552,6 +634,45 @@
  	}
  }
  
@@ -336,7 +343,7 @@
  static void xf_floatbar_button_event_expose(xfFloatbar* floatbar, Window window)
  {
  	xfFloatbarButton* button = xf_floatbar_get_button(floatbar, window);
-@@ -597,8 +711,20 @@
+@@ -597,8 +718,20 @@
  			break;
  	}
  
@@ -359,7 +366,7 @@
  
  	if (!(button->focus))
  		LogDynAndXSetForeground(floatbar->xfc->log, xfc->display, gc,
-@@ -609,8 +735,8 @@
+@@ -609,8 +742,8 @@
  
  	LogDynAndXSetBackground(xfc->log, xfc->display, gc,
  	                        xf_floatbar_get_color(floatbar, FLOATBAR_COLOR_FOREGROUND));
@@ -370,7 +377,7 @@
  	LogDynAndXFreePixmap(xfc->log, xfc->display, pattern);
  	LogDynAndXFreeGC(xfc->log, xfc->display, gc);
  }
-@@ -649,9 +775,9 @@
+@@ -649,9 +782,9 @@
  	switch (event->button)
  	{
  		case Button1:
@@ -382,7 +389,7 @@
  				floatbar->mode = XF_FLOATBAR_MODE_RESIZE_RIGHT;
  			else
  				floatbar->mode = XF_FLOATBAR_MODE_DRAGGING;
-@@ -770,7 +896,7 @@
+@@ -770,7 +903,7 @@
  	}
  	else
  	{

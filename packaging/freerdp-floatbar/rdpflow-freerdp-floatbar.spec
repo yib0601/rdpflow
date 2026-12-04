@@ -1,6 +1,6 @@
 Name:           rdpflow-freerdp-floatbar
 Version:        3.33.1
-Release:        3%{?dist}
+Release:        4%{?dist}
 Summary:        Custom FreeRDP X11 client with light flat oversized floatbar for RDPFlow
 License:        Apache-2.0
 URL:            https://github.com/FreeRDP/FreeRDP
@@ -24,6 +24,15 @@ for f in libfreerdp3.so.3 libfreerdp3.so.3.33.1 libfreerdp-client3.so.3 \
   install -m 0755 /opt/freerdp-floatbar/lib64/$f %{buildroot}/opt/freerdp-floatbar/lib64/$f
 done
 
+%check
+# 这个包的 %%install 直接从已装好的 /opt 取件：只要 /opt 里还是上次没重编的
+# 二进制，打出来的包就会顶着新构建号发旧代码（公司机 3.33.1-2 就是这么漏的）。
+# 补丁在 create_floatbar() 里打了一行 stamp，装箱前先确认它真的在。
+strings -a %{buildroot}/opt/freerdp-floatbar/bin/xfreerdp | grep -q 'rdpflow-floatbar-stamp:4' || {
+  echo 'ERROR: /opt/freerdp-floatbar/bin/xfreerdp 不含 floatbar stamp 4，先在源码树里重编再打包' >&2
+  exit 1
+}
+
 %files
 /opt/freerdp-floatbar/bin/xfreerdp
 /opt/freerdp-floatbar/lib64/libfreerdp3.so.3
@@ -34,6 +43,12 @@ done
 /opt/freerdp-floatbar/lib64/libwinpr3.so.3.33.1
 
 %changelog
+* Thu Dec 04 2026 RDPFlow contributors <yib0601@qq.com> - 3.33.1-4
+- Add RDPFlow floatbar build stamp and assert it in %check: this package copies the
+  already-installed /opt binary, so without a stamp a stale build could ship under a
+  newer release number (the 200% DPI SIGSEGV survived on a machine whose client was
+  still 3.33.1-2 while rdpflow itself was already 0.3.20).
+
 * Thu Dec 04 2026 RDPFlow contributors <yib0601@qq.com> - 3.33.1-3
 - Fix SIGSEGV on 2x DPI: the icon box scaled with Xft.dpi (163 px at 192 dpi) but XCreateBitmapFromData still read the fixed 24x24 xbm array, running ~3.4 KB past the end of .data and faulting inside XPutImage.
 - Scale the source bitmap into a buffer of exactly the icon box size before creating it.

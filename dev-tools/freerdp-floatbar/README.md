@@ -76,6 +76,28 @@ DISPLAY=:99 LD_PRELOAD=/tmp/dpishim.so xfreerdp ... /f    # 修复前 exit 139�
 192dpi 下会给出 272px 的按钮塞进 144px 的条。只在 8px 内边距上乘 DPI：
 `btn_width = bar_height - (int)(8 * dpi_scale)`。
 
+## 打包：客户端必须跟主包一起升，且要断言补丁真在里面
+现象：主包已经是 0.3.20，公司机照样 200% 缩放下 `-11`，栈还是
+`XPutImage ← XCreateBitmapFromData ← xf_floatbar_button_event_expose`。
+
+两个根因，各自都能让"修好的版本"变成没修：
+- `Recommends: rdpflow-freerdp-floatbar` 没有版本下限 → dnf 认为机器上已有的
+  `3.33.1-2` 已满足建议，只升主包不升客户端。现态下限 `>= 3.33.1-3`（dev 元包
+  本来就带下限，裸装主包才踩）。
+- `rdpflow-freerdp-floatbar.spec` 的 `%install` 直接从已装的 `/opt` 取件：源码树的
+  补丁改了却没重编 FreeRDP，打出来的包仍是旧二进制，却顶着新构建号。补丁现在在
+  `create_floatbar()` 里带一行 stamp，spec 的 `%check` 装箱前断言它存在。
+
+判据（两台机器都该一致）：
+```bash
+rpm -q rdpflow rdpflow-freerdp-floatbar          # 主包 ≥ 0.3.21，客户端 ≥ 3.33.1-4
+strings -a /opt/freerdp-floatbar/bin/xfreerdp | grep rdpflow-floatbar-stamp
+# rdpflow-floatbar-stamp:4
+sha256sum /opt/freerdp-floatbar/bin/xfreerdp     # 与本地验证过的一致
+```
+客户端日志里同一行带尺寸，可直接判断 dpi 有没有生效：
+`[create_floatbar]: rdpflow-floatbar-stamp:4 bar=2592x144 button=128 icon=76 dpi=2.00`
+
 ## 必须开 WITH_CAIRO=ON
 rdpflow 的默认画质档位下发 `/smart-sizing:on`（客户端智能缩放）。如果定制版
 编译时没有 cairo（`WITH_CAIRO=OFF`，这是 FreeRDP 的默认值），窗口模式连真
