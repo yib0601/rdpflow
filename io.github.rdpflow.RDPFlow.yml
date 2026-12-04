@@ -107,6 +107,11 @@ modules:
       - type: archive
         url: https://github.com/FreeRDP/FreeRDP/archive/refs/tags/3.33.1.tar.gz
         sha256: 6b6da1e7217f924b033da6896e70eb4c4a447c3900d03c0d10179062f0a7d495
+      # 必须打这个补丁：不打就是上游默认的蓝底小条（RGB:31/6c/a9），flatpak
+      # 里又是自带客户端优先，用户看到的就是"最原始的 xfreerdp 连接栏"。
+      # 补丁头是 a/client/X11/... 形式，flatpak-builder 用 -p1 应用。
+      - type: patch
+        path: dev-tools/freerdp-floatbar/floatbar.patch
 
   # ---- RDPFlow 本体 ---------------------------------------------------------
   # 纯 Python，没有构建步骤：把源码铺到 /app/lib/rdpflow，再写一个启动器。

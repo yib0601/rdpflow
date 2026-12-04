@@ -3,6 +3,20 @@
 本文件格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.3.19] - 2026-12-04
+
+### Fixed
+
+- **Flatpak 版永远显示上游蓝底小连接栏**：`io.github.rdpflow.RDPFlow.yml` 自己
+  从 3.33.1 tarball 编一份 `xfreerdp3` 装进 `/app/bin`，但清单里没打
+  `floatbar.patch`，编出来就是上游默认配色（`RGB:31/6c/a9` 蓝底白字）；而
+  `find_freerdp()` 的首选候选名正是 `xfreerdp3`，所以 flatpak 版一定用自带的那个。
+  叠加沙箱只有 `--filesystem=home`、看不到 `/opt/freerdp-floatbar`，主机侧怎么装
+  定制客户端都影响不到它。现在清单把补丁作为 patch 源应用。
+- **`floatbar.patch` 无法直接用于打包**：补丁头原来是不带路径的裸文件名，只能在
+  `client/X11/` 里 `patch -p0`。改成 `a/client/X11/...` 形式，从解压后的源码根
+  目录 `patch -p1` 即可，flatpak-builder 与手工构建共用同一份补丁。
+
 ## [0.3.18] - 2026-12-04
 
 ### Fixed

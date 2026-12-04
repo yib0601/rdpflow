@@ -1,5 +1,5 @@
---- xf_floatbar.c.orig	2026-12-03 14:23:19.721933211 +0800
-+++ xf_floatbar.c	2026-12-03 21:12:09.917411447 +0800
+--- a/client/X11/xf_floatbar.c	2026-12-04 12:53:01.425035701 +0800
++++ b/client/X11/xf_floatbar.c	2026-12-04 12:53:01.427035690 +0800
 @@ -35,14 +35,21 @@
  #include <freerdp/log.h>
  #define TAG CLIENT_TAG("x11")

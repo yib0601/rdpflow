@@ -5,8 +5,9 @@ XGrabPointer 抓走指针导致按钮点不到）。原生 floatbar 的尺寸/�
 本目录保存把它改成"大 + 浅色扁平"的补丁与构建步骤。
 
 ## 改了什么（floatbar.patch，对 FreeRDP 3.33.1 的 client/X11/xf_floatbar.c）
-- FLOATBAR_HEIGHT 26 → 48
-- FLOATBAR_BUTTON_WIDTH 24 → 40
+- 去掉固定像素：`FLOATBAR_HEIGHT 26` / `FLOATBAR_BUTTON_WIDTH 24` 改为运行时按会话
+  宽度与 DPI 推算（高度取宽度 5%，夹在 `FLOATBAR_MIN_HEIGHT 36` 与
+  `FLOATBAR_MAX_HEIGHT 72` 之间；按钮宽 = 高度 - 8）
 - **宽度自适应**：`create_floatbar()` 按会话宽度算
   `clamp(attr.width - 2*FLOATBAR_SIDE_MARGIN, FLOATBAR_MIN_WIDTH, FLOATBAR_MAX_WIDTH)`：
   - FLOATBAR_SIDE_MARGIN 120（两侧留白）
@@ -16,7 +17,7 @@ XGrabPointer 抓走指针导致按钮点不到）。原生 floatbar 的尺寸/�
 - 配色：蓝底 RGB:31/6c/a9 → 浅灰白 RGB:F5/F7/FA
 - 前景：白字 → 深色 RGB:20/25/30；边框 → 浅灰 RGB:D0/D7/DE
 - 字体：固定 "fixed"（Xwayland core font 只有它，DejaVu XLFD 会 XCreateFontSet 失败）
-- 标题基线 y=15 → 30（配合加高）
+- 标题基线 `title_y = bar_height * 7 / 10`（配合加高）
 
 ## 尺寸/字体自适应系统 DPI
 所有尺寸（`bar_width`/`height`/按钮/边框/图标/字体/基线）都从 `Xft.dpi` 推算，
@@ -64,9 +65,9 @@ floatbar，只有全屏会话才显示连接栏。已实测：非全屏会话 X 
 sudo dnf install -y libX11-devel libXext-devel libXrandr-devel libXinerama-devel \
   libXcursor-devel libXi-devel libXdamage-devel libXfixes-devel libxkbfile-devel \
   openssl-devel zlib-devel krb5-devel libicu-devel fuse3-devel libusbx-devel cairo-devel
-# 源码：/tmp/FreeRDP-3.33.1（从 3.33.1 tag 解压）
-cp client/X11/xf_floatbar.c client/X11/xf_floatbar.c.orig
-patch -p0 < floatbar.patch     # 在 client/X11/ 下执行
+# 源码：/tmp/FreeRDP-3.33.1（从 3.33.1 tag 解压，解压后根目录就是补丁的 -p1 基准）
+cd /tmp/FreeRDP-3.33.1
+patch -p1 < /home/yibin/Code/rdpflow/dev-tools/freerdp-floatbar/floatbar.patch
 cmake -S /tmp/FreeRDP-3.33.1 -B /tmp/FreeRDP-3.33.1/build-rdpflow -G Ninja \
   -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/opt/freerdp-floatbar \
   -DCMAKE_INSTALL_RPATH=/opt/freerdp-floatbar/lib64 \
@@ -80,10 +81,19 @@ sudo cmake --install /tmp/FreeRDP-3.33.1/build-rdpflow
 ```
 
 ## 使用
+装到 `/opt/freerdp-floatbar` 就生效，不需要环境变量：`find_freerdp()` 先查
+`/opt/freerdp-floatbar/bin/`，再退回 PATH。
 ```bash
-RDPFLOW_FREERDP=/opt/freerdp-floatbar/bin/xfreerdp rdpflow
+rdpflow --self-check | grep -A2 '"freerdp"'
 ```
-rdpflow 侧无需改动（find_freerdp 读 RDPFLOW_FREERDP）。
+`RDPFLOW_FREERDP` 只在要绕开自动探测时用。
+
+## 分发渠道：flatpak 必须自带这个补丁
+flatpak 运行时里没有 FreeRDP，`io.github.rdpflow.RDPFlow.yml` 自己拿 3.33.1
+tarball 编一份 `xfreerdp3` 装进 `/app/bin`，而 `find_freerdp()` 的首选候选名正是
+`xfreerdp3`。清单里漏打 `floatbar.patch` 时 flatpak 版永远显示上游蓝底小条，且它
+的沙箱只有 `--filesystem=home`，看不到 `/opt/freerdp-floatbar`，主机侧装什么都
+影响不到它。
 
 ## 实测（2026-12-03）
 - 自适应宽度：1920 宽会话 → bar `1600x48+160+0`；1280 宽会话 → 1040（clamp 生效）

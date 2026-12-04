@@ -53,6 +53,11 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="0.3.19" date="2026-12-04">
+      <description>
+        <p>The Flatpak build now applies the connection-bar patch when it compiles FreeRDP. Without it the bundled client kept upstream's dark blue bar, and because the sandbox cannot see /opt/freerdp-floatbar, installing the custom client on the host had no effect inside Flatpak.</p>
+      </description>
+    </release>
     <release version="0.3.18" date="2026-12-04">
       <description>
         <p>A FreeRDP client installed by a companion package (for example rdpflow-freerdp-floatbar under /opt/freerdp-floatbar) is now detected and used automatically. Installing the package is enough; setting RDPFLOW_FREERDP is no longer required.</p>
