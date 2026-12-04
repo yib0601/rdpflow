@@ -102,14 +102,27 @@ def _check_keyring() -> dict[str, object]:
 
 
 def _check_freerdp() -> dict[str, object]:
-    from .freerdp import FreeRDPError, find_freerdp, freerdp_version, install_hint
+    from .freerdp import (
+        FreeRDPError,
+        find_freerdp,
+        floatbar_stamp,
+        freerdp_version,
+        install_hint,
+    )
 
     try:
         executable = find_freerdp()
         version = freerdp_version(executable)
     except FreeRDPError as error:
         return {"ok": False, "error": str(error), "hint": install_hint()}
-    return {"ok": True, "executable": executable, "version": version}
+    # stamp 缺失不影响能不能连，只说明这不是（或不是最新补丁的）定制客户端；
+    # 高分屏下这种客户端会一连就段错误，所以必须能被一眼看见。
+    return {
+        "ok": True,
+        "executable": executable,
+        "version": version,
+        "floatbar_stamp": floatbar_stamp(executable),
+    }
 
 
 def _check_locales() -> dict[str, object]:

@@ -19,6 +19,7 @@ from rdpflow.freerdp import (
     SessionHandle,
     build_arguments,
     find_freerdp,
+    floatbar_stamp,
     reap_stale_sessions,
     stale_session_pids,
 )
@@ -362,6 +363,27 @@ class FindFreeRDPTests(unittest.TestCase):
             with patch.object(runtime, "freerdp_preferred_paths", return_value=()):
                 with patch("shutil.which", return_value="/usr/bin/xfreerdp"):
                     self.assertEqual(find_freerdp(), "/usr/bin/xfreerdp")
+
+
+class FloatbarStampTests(unittest.TestCase):
+    """定制客户端的 build stamp：光看 --version 分不出打没打补丁。"""
+
+    def test_reads_the_marker_out_of_the_binary(self):
+        with tempfile.TemporaryDirectory() as directory:
+            binary = Path(directory) / "xfreerdp"
+            binary.write_bytes(
+                b"\x7fELF junk\x00rdpflow-floatbar-stamp:4\x00more junk"
+            )
+            self.assertEqual(floatbar_stamp(str(binary)), "rdpflow-floatbar-stamp:4")
+
+    def test_upstream_binary_has_no_stamp(self):
+        with tempfile.TemporaryDirectory() as directory:
+            binary = Path(directory) / "xfreerdp"
+            binary.write_bytes(b"\x7fELF stock FreeRDP 3.33.1")
+            self.assertIsNone(floatbar_stamp(str(binary)))
+
+    def test_unreadable_path_is_not_an_error(self):
+        self.assertIsNone(floatbar_stamp("/nonexistent/xfreerdp"))
 
 
 if __name__ == "__main__":

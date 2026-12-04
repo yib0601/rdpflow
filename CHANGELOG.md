@@ -3,6 +3,14 @@
 本文件格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.3.22] - 2026-12-04
+
+### Added
+
+- **`rdpflow --self-check` 报出定制客户端的 build stamp**（`floatbar_stamp`）：
+  修好的与没修的定制客户端 `--version` 都是 `FreeRDP version 3.33.1`，光看版本号
+  分不出来；打补丁时会写一行 `rdpflow-floatbar-stamp:4`，自检直接读二进制里的它。
+
 ## [0.3.21] - 2026-12-04
 
 ### Fixed

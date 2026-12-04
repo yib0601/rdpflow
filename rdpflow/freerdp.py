@@ -110,6 +110,27 @@ def window_title(connection: Connection) -> str:
     return f"RDPFlow - {connection.name}"
 
 
+# 定制客户端在 create_floatbar() 里写进二进制的构建标记。原版 FreeRDP、以及打了旧
+# 补丁的定制版都没有它 —— 而"主包已升级、客户端还是旧版"正是 200% 缩放下
+# XCreateBitmapFromData 越界段错误的来源，光看 --version 两版都是 3.33.1，分不出来。
+FLOATBAR_STAMP_PREFIX = "rdpflow-floatbar-stamp:"
+
+
+def floatbar_stamp(executable: str | None = None) -> str | None:
+    """读出定制客户端的 build stamp；不是定制客户端（或读不到）时返回 None。"""
+    executable = executable or find_freerdp()
+    try:
+        data = Path(executable).read_bytes()
+    except OSError:
+        return None
+    marker = FLOATBAR_STAMP_PREFIX.encode()
+    index = data.find(marker)
+    if index < 0:
+        return None
+    tail = data[index : index + 64].split(b"\x00", 1)[0]
+    return tail.decode("ascii", "replace")
+
+
 def _session_environment(connection_id: str) -> dict[str, str]:
     """给子进程的环境，额外带上"这条会话属于哪个连接"。"""
     environment = dict(os.environ)

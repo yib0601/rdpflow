@@ -1,5 +1,5 @@
 Name:           rdpflow-dev
-Version:        %{!?version:0.3.21}%{?version}
+Version:        %{!?version:0.3.22}%{?version}
 Release:        1%{?dist}
 Summary:        RDPFlow dev meta-package (light flat adaptive floatbar)
 License:        GPL-3.0-or-later
@@ -21,6 +21,8 @@ Installing this package with dnf pulls in every runtime dependency automatically
 %files
 
 %changelog
+* Thu Dec 04 2026 RDPFlow contributors <yib0601@qq.com> - 0.3.22-1
+- Track rdpflow 0.3.22.
 * Thu Dec 04 2026 RDPFlow contributors <yib0601@qq.com> - 0.3.21-1
 - Track rdpflow 0.3.21 and rdpflow-freerdp-floatbar 3.33.1-4 (floatbar build stamp + %check).
 * Thu Dec 04 2026 RDPFlow contributors <yib0601@qq.com> - 0.3.20-1
