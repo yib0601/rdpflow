@@ -325,7 +325,13 @@ def build_arguments(
         # 事件在转发远程前被拦截，抓取态下按钮依然可点；绝不再关鼠标抓取，
         # 否则远程窗口整个收不到点击（0.3.10-0.3.13 的回归根因）。
         # show:fullscreen 而非 show:always：窗口模式（非全屏）下不显示连接栏。
-        arguments.append("/floatbar:sticky:off,default:hidden,show:fullscreen,position:center")
+        #
+        # sticky:on + default:visible 而不是 sticky:off + default:hidden：全屏会话会把
+        # 指针抓走，core MotionNotify 不再送到客户端，上游靠它驱动的 hover 显隐因此
+        # 拿不到坐标；结果是连接栏既不跟随也不消失，只剩"每次事件移 1px"的残影，
+        # 表现为闪 + 抖。改成常驻（locked）后 hide_and_show 整段跳过，没有任何移动，
+        # 视觉上不再抖；尺寸本身由定制客户端缩到 ~1000×40。
+        arguments.append("/floatbar:sticky:on,default:visible,show:fullscreen,position:center")
     if connection.clipboard:
         arguments.append("+clipboard")
     if connection.audio_mode != "none":

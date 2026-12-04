@@ -3,6 +3,16 @@
 本文件格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.3.25] - 2026-12-04
+
+### Fixed
+
+- **连接栏一直闪、一直抖**：全屏会话会把指针抓走，上游靠 core `MotionNotify` 驱动的
+  hover 显隐因此收不到坐标 —— 连接栏既不跟随也不消失，只剩"每个事件移 1 像素"的残影，
+  看上去就是闪加抖。现在连接栏常驻（`sticky:on,default:visible`），`hide_and_show()`
+  整段跳过，没有任何移动；尺寸同时从 1600×72 收到 1000×40（1920 宽的会话里从 83%
+  缩到 52%）。
+
 ## [0.3.24] - 2026-12-04
 
 ### Added

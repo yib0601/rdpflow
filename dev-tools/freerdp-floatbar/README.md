@@ -23,7 +23,7 @@ XGrabPointer 抓走指针导致按钮点不到）。原生 floatbar 的尺寸/�
 所有尺寸（`bar_width`/`height`/按钮/边框/图标/字体/基线）都从 `Xft.dpi` 推算，
 不写死像素。`create_floatbar()` 用 `XGetDefault(display, "Xft", "dpi")` 读资源
 （纯 Xlib，无需链接 Xft），`dpi_scale = dpi / 96`：
-- 96dpi（1x）→ bar 1600×72，字体约 32px
+- 96dpi（1x）→ bar 1000×40，字体约 18px
 - 192dpi（2x，高分屏/GNOME 缩放 2）→ 所有尺寸自动翻倍
 
 此前把尺寸/字号写成固定像素，高分屏上整条显得比系统 UI 小一半。
@@ -76,31 +76,33 @@ DISPLAY=:99 LD_PRELOAD=/tmp/dpishim.so xfreerdp ... /f    # 修复前 exit 139�
 192dpi 下会给出 272px 的按钮塞进 144px 的条。只在 8px 内边距上乘 DPI：
 `btn_width = bar_height - (int)(8 * dpi_scale)`。
 
-## 连接栏半隐抖动：show/hide 触发区不能沿用 26px 的 10px 阈值
-现象：全屏会话里连接栏一直闪、位置抖，鼠标稍动它就半隐半现，标题被切掉一截。
+## 连接栏闪 + 抖：全屏抓指针后 hover 显隐这套机制根本不工作
+现象：全屏会话里连接栏一直闪、位置抖，鼠标稍动它就半隐半现、标题被切掉一截。
 
-根因在 `xf_floatbar_hide_and_show()`：上游每次事件循环只把窗口移动 1 像素，
-而且判定"鼠标在顶部"用的是写死的 `last_motion_y_root < 10`。这个 10px 是按
-stock bar 的 26px 高度调的；本补丁的 bar 是 72px（2x DPI 下 144px），于是：
-- 鼠标停在 bar 上（y=20..70）时已经判成"离开"，bar 每来一次鼠标移动就上移 1px，
-  几十步后停在半隐状态（露 20px 左右，标题被切）——这就是"抖"
-- 鼠标落回顶部 10px 内又反向爬回来，来回穿越阈值 = "一直闪"
-- 每次 ±1px 都是 `XMoveWindow` + 一次全量重绘（`XShapeCombineMask` + 整条位图），
-  视觉上就是闪
-- 顺带：`xf_floatbar_event_expose()` 每次重绘都新建 shape pixmap 且从不释放，
-  滑一次泄漏几十 KB X 资源
+根因不是阈值大小，而是**坐标根本没送进来**。上游 `xf_floatbar_hide_and_show()`
+靠 `xf_event_MotionNotify()` 里一行 `xf_floatbar_set_root_y(event->y)` 喂位置，
+那条路走的是 core `MotionNotify`；全屏会话把指针抓走之后，这个事件不再送到
+客户端，`last_motion_y_root` 永远停在种子值上，于是：
+- 显隐判定与鼠标实际位置无关，bar 既不跟随也不收起
+- 剩下的只有"每个事件循环移动 1 像素"的残影 + 每次 `XMoveWindow` 后的全量重绘
+  （`XShapeCombineMask` + 整条位图），看上去就是闪加抖
+- 触发区写死 `10`，本来就是按 stock bar 的 26px 高度调的，与本 bar 的高度无关
 
-现态：
-- 直接移到目标位置（`y=0` 或 `-height+1`），不做逐像素动画，与 mstsc 一致
-- 触发区按 bar 高度算并带滞回：`show_zone = height+6`、`hide_zone = height+28`，
-  鼠标在两者之间保持当前状态，不会在边界来回翻
-- 鼠标真在条上（`entered`）或正在拖动/缩放时保持显示
-- `create_floatbar()` 把 `last_motion_y_root` 播种成窗口高度，`default:hidden`
-  仍然是"初始隐藏"
-- 暴露时释放 shape pixmap
+现态（三条一起才成立）：
+- **常驻**：rdpflow 下发 `sticky:on,default:visible`，`floatbar->locked` 为真，
+  `hide_and_show()` 整段跳过 —— 没有任何 `XMoveWindow`，也就没有抖动来源
+- **尺寸收小**：`FLOATBAR_MAX_WIDTH 1000`、高度取宽度 4%、夹在 28..44，
+  1920 宽的会话里是 1000×40（旧值 1600×72 占 83% 宽、按屏幕缩放折合约 115px 高）
+- **坐标照样接满**：新增 `xf_floatbar_set_root_position()`，在
+  `xf_generic_MotionNotify_()`（core/XI 两条路最终都经过它）和 `xf_input.c` 的
+  `XI_Motion` 分支里都喂一次绝对坐标；将来若关掉指针抓取、或改用 hover 显隐，
+  位置是现成的，不用再从事件链上游找
+- 判据：`XQueryPointer` 取到的是**被 xfreerdp warp 之后**的位置，不能拿来做
+  hover 判定（实测它停在被 warp 的点上不动），所以不采用
+- 暴露时释放 shape pixmap（上游每次重绘都泄漏一个 width×height 位图）
 
-判据：全屏会话里鼠标在条上拖动不位移、移到远程区条一次性收起、X 事件流里
-不再有连续的 1px `ConfigureNotify`。
+判据：全屏会话里 bar 的 y 恒为 0，`xwininfo` 连续采样看不到位置变化；
+鼠标在远程区任意移动都不产生 `ConfigureNotify`。
 
 ## 打包：客户端必须跟主包一起升，且要断言补丁真在里面
 现象：主包已经是 0.3.20，公司机照样 200% 缩放下 `-11`，栈还是
@@ -118,12 +120,12 @@ stock bar 的 26px 高度调的；本补丁的 bar 是 72px（2x DPI 下 144px�
 ```bash
 rpm -q rdpflow rdpflow-freerdp-floatbar          # 主包 ≥ 0.3.21，客户端 ≥ 3.33.1-6
 strings -a /opt/freerdp-floatbar/bin/xfreerdp | grep rdpflow-floatbar-stamp
-# rdpflow-floatbar-stamp:5
+# rdpflow-floatbar-stamp:7
 ldd /opt/freerdp-floatbar/lib64/libfreerdp-client3.so.3 | grep libpulse   # 3.33.1-6 起有
 sha256sum /opt/freerdp-floatbar/bin/xfreerdp     # 与本地验证过的一致
 ```
 客户端日志里同一行带尺寸，可直接判断 dpi 有没有生效：
-`[create_floatbar]: rdpflow-floatbar-stamp:5 bar=2592x144 button=128 icon=76 dpi=2.00`
+`[create_floatbar]: rdpflow-floatbar-stamp:7 bar=1440x88 button=72 icon=43 dpi=2.00`
 
 ## 必须开 WITH_CAIRO=ON
 rdpflow 的默认画质档位下发 `/smart-sizing:on`（客户端智能缩放）。如果定制版

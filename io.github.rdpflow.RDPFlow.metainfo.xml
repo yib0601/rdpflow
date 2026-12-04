@@ -53,6 +53,11 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="0.3.25" date="2026-12-04">
+      <description>
+        <p>Stop the connection bar from flickering and shivering. A fullscreen session grabs the pointer, so the motion events its hover-hide logic listened for never arrived and the bar only replayed its one-pixel walk. It now stays put, and is smaller: 1000x40 instead of 1600x72 inside a 1920-wide session.</p>
+      </description>
+    </release>
     <release version="0.3.24" date="2026-12-04">
       <description>
         <p>Sessions now report how they ended: user disconnect, server-side disconnect, client crash or connection failure. FreeRDP prints the same disconnect line with exit code 0 whichever side let go first, so being kicked off used to look exactly like clicking Disconnect.</p>

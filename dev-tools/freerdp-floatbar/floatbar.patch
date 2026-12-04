@@ -15,17 +15,17 @@
 +/* RDPFlow custom: build stamp. It ends up both in `strings` output and in the
 + * client log, so packaging can assert that the binary it is about to ship really
 + * carries this patch instead of quietly repackaging a stale build. */
-+#define RDPFLOW_FLOATBAR_STAMP "rdpflow-floatbar-stamp:5"
++#define RDPFLOW_FLOATBAR_STAMP "rdpflow-floatbar-stamp:7"
 +
 +/* RDPFlow custom: light flat oversized floatbar (mstsc-like).
 + * All metrics are derived from the session width at runtime (see create_floatbar),
 + * not fixed pixels, so the bar and its font scale with the remote desktop. */
 +#define FLOATBAR_DEFAULT_WIDTH 720
-+#define FLOATBAR_MAX_WIDTH 1600
++#define FLOATBAR_MAX_WIDTH 1000
 +#define FLOATBAR_MIN_WIDTH 320
 +#define FLOATBAR_SIDE_MARGIN 120
-+#define FLOATBAR_MIN_HEIGHT 36
-+#define FLOATBAR_MAX_HEIGHT 72
++#define FLOATBAR_MIN_HEIGHT 28
++#define FLOATBAR_MAX_HEIGHT 44
 +#define FLOATBAR_COLOR_BACKGROUND "RGB:F5/F7/FA"
 +#define FLOATBAR_COLOR_BORDER "RGB:D0/D7/DE"
 +#define FLOATBAR_COLOR_FOREGROUND "RGB:20/25/30"
@@ -37,7 +37,7 @@
  
  #define XF_FLOATBAR_FLAG_POSITION_MASK 0x00C0
  #define XF_FLOATBAR_FLAG_POSITION_LEFT 0x0040
-@@ -77,6 +91,12 @@
+@@ -77,7 +91,17 @@
  	int y;
  	int width;
  	int height;
@@ -48,9 +48,33 @@
 +	int icon_size;
 +	int title_y;
  	int mode;
++	/* RDPFlow custom: root offset of the session window, so XI2 root coordinates can
++	 * be turned into window coordinates without a round trip per motion event. */
++	int root_offset_x;
++	int root_offset_y;
  	int last_motion_x_root;
  	int last_motion_y_root;
-@@ -165,16 +185,34 @@
+ 	BOOL locked;
+@@ -149,6 +173,18 @@
+ 	return TRUE;
+ }
+ 
++/* RDPFlow custom: XI2 motion events report root coordinates; the hide/show logic
++ * compares against the session window frame, so subtract the window origin. */
++BOOL xf_floatbar_set_root_position(xfFloatbar* floatbar, int root_x, int root_y)
++{
++	if (!floatbar)
++		return FALSE;
++
++	floatbar->last_motion_x_root = root_x - floatbar->root_offset_x;
++	floatbar->last_motion_y_root = root_y - floatbar->root_offset_y;
++	return TRUE;
++}
++
+ BOOL xf_floatbar_hide_and_show(xfFloatbar* floatbar)
+ {
+ 	xfContext* xfc = nullptr;
+@@ -165,16 +201,33 @@
  
  	if (!floatbar->locked)
  	{
@@ -62,26 +86,25 @@
 -			                     floatbar->y);
 -		}
 -		else if (floatbar->y < 0 && (floatbar->last_motion_y_root < 10))
-+		/* RDPFlow custom: upstream moves the bar by exactly one pixel per event loop
-+		 * iteration and only reveals it while the pointer sits in the top 10 px of
-+		 * the session window. That 10 px trigger was tuned for a 26 px bar; this
-+		 * bar is up to 72 px tall, so the pointer has to stay inside a strip that is
-+		 * shorter than the bar itself (10 physical px = 5 logical px at 2x DPI).
-+		 * The moment it drops below that strip the bar starts retreating one pixel
-+		 * per mouse motion, stops half hidden, then creeps back -- the bar shivers
-+		 * and flickers instead of sliding.
++		/* RDPFlow custom: upstream drives this from core MotionNotify events and moves
++		 * the bar one pixel per event loop iteration. Neither half survives here:
++		 * a fullscreen session grabs the pointer, so core MotionNotify never reaches
++		 * xf_event_MotionNotify and last_motion_y_root would keep its seed value --
++		 * the position is fed from the XI2 motion path instead (see
++		 * xf_floatbar_set_root_position). And the 10 px trigger was tuned for the
++		 * stock 26 px bar, so with this taller bar the pointer left the trigger while
++		 * still on the bar, and every step of the 1 px walk was an XMoveWindow plus a
++		 * full repaint: that reads as flicker plus jitter.
 +		 *
-+		 * Move straight to the target instead of animating, and key the trigger off
-+		 * the bar height with a hysteresis band so a pointer hovering near the edge
-+		 * cannot flip the state back and forth. */
++		 * Jump straight to the target position with a hysteresis band instead. */
 +		const int bar_height = (floatbar->height > 0) ? floatbar->height : 1;
-+		const int show_zone = bar_height + 6;
-+		const int hide_zone = bar_height + 28;
++		const int show_zone = bar_height + 8;
++		const int hide_zone = bar_height + 32;
 +		int target = floatbar->y;
 +
 +		if (floatbar->mode != XF_FLOATBAR_MODE_NONE)
 +			target = 0; /* never move it out from under a drag/resize */
-+		else if (floatbar->entered || (floatbar->last_motion_y_root < show_zone))
++		else if (floatbar->last_motion_y_root < show_zone)
 +			target = 0;
 +		else if (floatbar->last_motion_y_root > hide_zone)
 +			target = -bar_height + 1;
@@ -94,7 +117,7 @@
  			LogDynAndXMoveWindow(xfc->log, xfc->display, floatbar->handle, floatbar->x,
  			                     floatbar->y);
  		}
-@@ -202,6 +240,74 @@
+@@ -202,6 +255,74 @@
  	if (status != 1)
  		return FALSE;
  
@@ -125,7 +148,7 @@
 +	 * whole bar and its font track the display scaling factor. */
 +	double dpi_scale = fbp_dpi_scale;
 +
-+	int bar_height = (int)(bar_width * 5 / 100 * dpi_scale);   /* ~5% of width, DPI-scaled */
++	int bar_height = (int)(bar_width * 4 / 100 * dpi_scale);   /* ~4% of width, DPI-scaled */
 +	if (bar_height < (int)(FLOATBAR_MIN_HEIGHT * dpi_scale))
 +		bar_height = (int)(FLOATBAR_MIN_HEIGHT * dpi_scale);
 +	if (bar_height > (int)(FLOATBAR_MAX_HEIGHT * dpi_scale))
@@ -169,7 +192,7 @@
  	switch (floatbar->flags & XF_FLOATBAR_FLAG_POSITION_MASK)
  	{
  		case XF_FLOATBAR_FLAG_POSITION_LEFT:
-@@ -209,11 +315,11 @@
+@@ -209,11 +330,11 @@
  			break;
  
  		case XF_FLOATBAR_FLAG_POSITION_RIGHT:
@@ -183,7 +206,7 @@
  			break;
  	}
  
-@@ -224,13 +330,14 @@
+@@ -224,13 +345,14 @@
  	floatbar->y = 0;
  
  	if (((floatbar->flags & 0x0004) == 0) && !floatbar->locked)
@@ -203,10 +226,26 @@
  	floatbar->mode = XF_FLOATBAR_MODE_NONE;
  	floatbar->buttons[0] = xf_floatbar_new_button(floatbar, XF_FLOATBAR_BUTTON_CLOSE);
  	floatbar->buttons[1] = xf_floatbar_new_button(floatbar, XF_FLOATBAR_BUTTON_RESTORE);
-@@ -241,6 +348,11 @@
+@@ -241,6 +363,27 @@
  	                          FocusChangeMask | LeaveWindowMask | EnterWindowMask |
  	                          StructureNotifyMask | PropertyChangeMask);
  	floatbar->created = TRUE;
++	{
++		/* RDPFlow custom: XI2 motion events carry root coordinates. Convert them to
++		 * the session window's frame once at creation instead of calling
++		 * XTranslateCoordinates for every motion. A fullscreen session window sits at
++		 * (0,0), but do not rely on it. */
++		Window child_ret = None;
++		int tx = 0;
++		int ty = 0;
++		if (XTranslateCoordinates(xfc->display, floatbar->root_window,
++		                          DefaultRootWindow(xfc->display), 0, 0, &tx, &ty, &child_ret))
++		{
++			floatbar->root_offset_x = tx;
++			floatbar->root_offset_y = ty;
++		}
++	}
++
 +	/* RDPFlow custom: hide_and_show() now compares last_motion_y_root against the
 +	 * bar height instead of a fixed 10 px. Zero would start the session with the
 +	 * bar shown even though /floatbar:default:hidden asks for the opposite, so seed
@@ -215,7 +254,7 @@
  	return TRUE;
  }
  
-@@ -281,7 +393,7 @@
+@@ -281,7 +424,7 @@
  
  		/* If default is hidden (and not sticky) don't show on fullscreen state changes */
  		if (((floatbar->flags & 0x0004) == 0) && !floatbar->locked)
@@ -224,7 +263,7 @@
  
  		xf_floatbar_hide_and_show(floatbar);
  	}
-@@ -309,22 +421,22 @@
+@@ -309,22 +452,22 @@
  	switch (type)
  	{
  		case XF_FLOATBAR_BUTTON_CLOSE:
@@ -251,7 +290,7 @@
  			button->onclick = xf_floatbar_button_onclick_locked;
  			break;
  
-@@ -336,7 +448,7 @@
+@@ -336,7 +479,7 @@
  	button->focus = FALSE;
  	button->handle =
  	    LogDynAndXCreateWindow(floatbar->xfc->log, floatbar->xfc->display, floatbar->handle,
@@ -260,7 +299,7 @@
  	                           CopyFromParent, InputOutput, CopyFromParent, 0, nullptr);
  	LogDynAndXSelectInput(floatbar->xfc->log, floatbar->xfc->display, button->handle,
  	                      ExposureMask | ButtonPressMask | ButtonReleaseMask | FocusChangeMask |
-@@ -376,20 +488,8 @@
+@@ -376,20 +519,8 @@
  	floatbar->xfc = xfc;
  	floatbar->locked = (flags & 0x0002) != 0;
  	xf_floatbar_toggle_fullscreen(floatbar, FALSE);
@@ -283,7 +322,7 @@
  	return floatbar;
  fail:
  	WINPR_PRAGMA_DIAG_PUSH
-@@ -441,10 +541,10 @@
+@@ -441,10 +572,10 @@
  	shape[0].y = 0;
  	shape[1].x = WINPR_ASSERTING_INT_CAST(short, floatbar->width);
  	shape[1].y = 0;
@@ -298,7 +337,7 @@
  	shape[4].x = shape[0].x;
  	shape[4].y = shape[0].y;
  	/* points for drawing the border of the floatbar */
-@@ -481,18 +581,26 @@
+@@ -481,18 +612,26 @@
  	                        xf_floatbar_get_color(floatbar, FLOATBAR_COLOR_FOREGROUND));
  
  	WINPR_ASSERT(len <= INT32_MAX / 2);
@@ -329,7 +368,7 @@
  }
  
  WINPR_ATTR_NODISCARD
-@@ -528,17 +636,17 @@
+@@ -528,17 +667,17 @@
  		{
  			case XF_FLOATBAR_BUTTON_CLOSE:
  				button->x =
@@ -350,7 +389,7 @@
  				break;
  
  			default:
-@@ -552,6 +660,45 @@
+@@ -552,6 +691,45 @@
  	}
  }
  
@@ -396,7 +435,7 @@
  static void xf_floatbar_button_event_expose(xfFloatbar* floatbar, Window window)
  {
  	xfFloatbarButton* button = xf_floatbar_get_button(floatbar, window);
-@@ -597,8 +744,20 @@
+@@ -597,8 +775,20 @@
  			break;
  	}
  
@@ -419,7 +458,7 @@
  
  	if (!(button->focus))
  		LogDynAndXSetForeground(floatbar->xfc->log, xfc->display, gc,
-@@ -609,8 +768,8 @@
+@@ -609,8 +799,8 @@
  
  	LogDynAndXSetBackground(xfc->log, xfc->display, gc,
  	                        xf_floatbar_get_color(floatbar, FLOATBAR_COLOR_FOREGROUND));
@@ -430,7 +469,7 @@
  	LogDynAndXFreePixmap(xfc->log, xfc->display, pattern);
  	LogDynAndXFreeGC(xfc->log, xfc->display, gc);
  }
-@@ -649,9 +808,9 @@
+@@ -649,9 +839,9 @@
  	switch (event->button)
  	{
  		case Button1:
@@ -442,7 +481,7 @@
  				floatbar->mode = XF_FLOATBAR_MODE_RESIZE_RIGHT;
  			else
  				floatbar->mode = XF_FLOATBAR_MODE_DRAGGING;
-@@ -770,7 +929,7 @@
+@@ -770,7 +960,7 @@
  	}
  	else
  	{
@@ -451,3 +490,46 @@
  			cursor = XCreateFontCursor(xfc->display, XC_sb_h_double_arrow);
  	}
  
+--- a/client/X11/xf_floatbar.h
++++ b/client/X11/xf_floatbar.h
+@@ -39,6 +39,7 @@
+ BOOL xf_floatbar_toggle_fullscreen(xfFloatbar* floatbar, bool fullscreen);
+ BOOL xf_floatbar_hide_and_show(xfFloatbar* floatbar);
+ BOOL xf_floatbar_set_root_y(xfFloatbar* floatbar, int y);
++BOOL xf_floatbar_set_root_position(xfFloatbar* floatbar, int root_x, int root_y);
+ 
+ BOOL xfc_is_floatbar_window(xfContext* xfc, Window window);
+ 
+--- a/client/X11/xf_input.c
++++ b/client/X11/xf_input.c
+@@ -775,6 +775,14 @@
+ 			break;
+ 
+ 		case XI_Motion:
++			/* RDPFlow custom: feed the floatbar's show/hide logic from the XI2 motion
++			 * path. A grabbed pointer (fullscreen) never produces the core
++			 * MotionNotify that upstream's xf_event_MotionNotify relies on, and the
++			 * root coordinates here are unaffected by the grab. */
++			if (window && window->floatbar)
++				xf_floatbar_set_root_position(window->floatbar, (int)event->root_x,
++				                              (int)event->root_y);
++
+ 			xfc->xi_event = !xfc->common.mouse_grabbed || !xf_use_rel_mouse(xfc);
+ 
+ 			if (xfc->xi_event)
+--- a/client/X11/xf_event.c
++++ b/client/X11/xf_event.c
+@@ -417,6 +417,13 @@
+ 	WINPR_ASSERT(xfc);
+ 	WINPR_ASSERT(xfc->common.context.settings);
+ 
++	/* RDPFlow custom: this is the one place every absolute pointer position passes
++	 * through (core MotionNotify, XI2 XI_Motion, XInput wrappers), so drive the
++	 * floatbar's show/hide from here. Upstream's own xf_event_MotionNotify hook sits
++	 * on the core path only, which a grabbed/fullscreen session never delivers. */
++	if (xfc->window && xfc->window->floatbar && !app)
++		xf_floatbar_set_root_y(xfc->window->floatbar, y);
++
+ 	if (app)
+ 	{
+ 		/* make sure window exists */

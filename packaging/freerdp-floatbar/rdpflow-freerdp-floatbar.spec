@@ -1,6 +1,6 @@
 Name:           rdpflow-freerdp-floatbar
 Version:        3.33.1
-Release:        6%{?dist}
+Release:        7%{?dist}
 Summary:        Custom FreeRDP X11 client with light flat oversized floatbar for RDPFlow
 License:        Apache-2.0
 URL:            https://github.com/FreeRDP/FreeRDP
@@ -9,8 +9,8 @@ BuildArch:      x86_64
 %description
 Custom-built xfreerdp 3.33.1 with patched X11 floatbar:
 - light flat colors (#F5F7FA bg, #202530 text)
-- adaptive width: clamp(session_width - 2*120, 320, 1600)
-- adaptive height: 5% of bar width, clamped to 36..72 px
+- adaptive width: clamp(session_width - 2*120, 320, 1000)
+- adaptive height: 4% of bar width, clamped to 28..44 px
 - all metrics and the title font scale with Xft.dpi (dpi_scale = dpi/96)
 Installed under /opt/freerdp-floatbar, isolated from the system freerdp.
 rdpflow >= 0.3.18 picks it up on its own; RDPFLOW_FREERDP is only an override.
@@ -28,8 +28,8 @@ done
 # 这个包的 %%install 直接从已装好的 /opt 取件：只要 /opt 里还是上次没重编的
 # 二进制，打出来的包就会顶着新构建号发旧代码（公司机 3.33.1-2 就是这么漏的）。
 # 补丁在 create_floatbar() 里打了一行 stamp，装箱前先确认它真的在。
-strings -a %{buildroot}/opt/freerdp-floatbar/bin/xfreerdp | grep -q 'rdpflow-floatbar-stamp:5' || {
-  echo 'ERROR: /opt/freerdp-floatbar/bin/xfreerdp 不含 floatbar stamp 5，先在源码树里重编再打包' >&2
+strings -a %{buildroot}/opt/freerdp-floatbar/bin/xfreerdp | grep -q 'rdpflow-floatbar-stamp:7' || {
+  echo 'ERROR: /opt/freerdp-floatbar/bin/xfreerdp 不含 floatbar stamp 7，先在源码树里重编再打包' >&2
   exit 1
 }
 
@@ -43,6 +43,14 @@ strings -a %{buildroot}/opt/freerdp-floatbar/bin/xfreerdp | grep -q 'rdpflow-flo
 /opt/freerdp-floatbar/lib64/libwinpr3.so.3.33.1
 
 %changelog
+* Thu Dec 04 2026 RDPFlow contributors <yib0601@qq.com> - 3.33.1-7
+- Shrink the bar: 1000x40 max inside a 1920-wide session instead of 1600x72.
+  At the session's scale that was 83% of the screen width and 115 px tall.
+- Drive show/hide from every absolute pointer position (xf_generic_MotionNotify) and
+  from the XI2 XI_Motion path, not only from the core MotionNotify hook upstream uses:
+  a fullscreen session grabs the pointer and that hook never fires, so the bar could
+  neither follow nor hide and kept replaying its 1 px walk.
+- Bump the build stamp to rdpflow-floatbar-stamp:7 and assert it in %check.
 * Thu Dec 04 2026 RDPFlow contributors <yib0601@qq.com> - 3.33.1-6
 - Build the client with the PulseAudio backend (WITH_PULSE=ON). The previous
   build was configured on a host without pulseaudio-libs-devel, so cmake silently

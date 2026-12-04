@@ -6,7 +6,7 @@
 Name:           rdpflow
 # 版本号可被 build-rpm.sh 的 --define "version <v>" 覆盖；未传时用这里的默认值。
 # 写死会导致「源码已经 0.3.20、打出来的包还是 0.3.17」，装完行为与源码不符。
-Version:        %{!?version:0.3.24}%{?version}
+Version:        %{!?version:0.3.25}%{?version}
 # 构建号由 build-rpm.sh 通过 --define build_release=<n> 传入（RELEASE 环境变量），
 # 未传时回到 1。用自定义宏名而不是 rpm 内建的 release 宏：后者被 --define 时
 # 直接报「宏中存在空内容」，构建中断。
@@ -131,6 +131,12 @@ fi
 %{_metainfodir}/io.github.rdpflow.RDPFlow.metainfo.xml
 
 %changelog
+* Thu Dec 04 2026 RDPFlow contributors <yib0601@qq.com> - 0.3.25-1
+- Keep the connection bar on screen instead of letting it hover-hide: a fullscreen
+  session grabs the pointer, so the MotionNotify the floatbar used to follow never
+  arrives and the bar only replayed its 1 px walk -- flicker plus jitter. It now
+  starts at sticky:on,default:visible and requires rdpflow-freerdp-floatbar >= 3.33.1-6,
+  which also shrinks the bar to 1000x40 inside a 1920-wide session.
 * Thu Dec 04 2026 RDPFlow contributors <yib0601@qq.com> - 0.3.24-1
 - Tell the four ways a session can end apart: user disconnect, server-side disconnect, client crash and connection failure. FreeRDP prints the same `ERRCONNECT_CONNECT_CANCELLED` line with exit code 0 whichever side let go first, so being kicked used to look exactly like clicking Disconnect; the launch thread now keeps the last 200 output lines and the UI names the reason. Requires rdpflow-freerdp-floatbar >= 3.33.1-6 for remote audio.
 
