@@ -1,6 +1,6 @@
 Name:           rdpflow-freerdp-floatbar
 Version:        3.33.1
-Release:        1%{?dist}
+Release:        2%{?dist}
 Summary:        Custom FreeRDP X11 client with light flat oversized floatbar for RDPFlow
 License:        Apache-2.0
 URL:            https://github.com/FreeRDP/FreeRDP
@@ -9,10 +9,11 @@ BuildArch:      x86_64
 %description
 Custom-built xfreerdp 3.33.1 with patched X11 floatbar:
 - light flat colors (#F5F7FA bg, #202530 text)
-- adaptive width: clamp(session_width - 240, 320, 1600)
-- height 48, buttons 40px
+- adaptive width: clamp(session_width - 2*120, 320, 1600)
+- adaptive height: 5% of bar width, clamped to 36..72 px
+- all metrics and the title font scale with Xft.dpi (dpi_scale = dpi/96)
 Installed under /opt/freerdp-floatbar, isolated from the system freerdp.
-Use via RDPFLOW_FREERDP=/opt/freerdp-floatbar/bin/xfreerdp.
+rdpflow >= 0.3.18 picks it up on its own; RDPFLOW_FREERDP is only an override.
 
 %install
 mkdir -p %{buildroot}/opt/freerdp-floatbar/bin
@@ -33,5 +34,8 @@ done
 /opt/freerdp-floatbar/lib64/libwinpr3.so.3.33.1
 
 %changelog
+* Thu Dec 04 2026 RDPFlow contributors <yib0601@qq.com> - 3.33.1-2
+- Rebuild from the DPI-adaptive client: height/font now follow Xft.dpi instead of fixed pixels.
+
 * Wed Dec 03 2026 RDPFlow contributors <yib0601@qq.com> - 3.33.1-1
 - Custom floatbar build for RDPFlow dev branch.

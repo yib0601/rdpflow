@@ -4,7 +4,9 @@
 %{!?_metainfodir:%global _metainfodir %{_datadir}/metainfo}
 
 Name:           rdpflow
-Version:        0.3.17
+# 版本号可被 build-rpm.sh 的 --define "version <v>" 覆盖；未传时用这里的默认值。
+# 写死会导致「源码已经 0.3.19、打出来的包还是 0.3.17」，装完行为与源码不符。
+Version:        %{!?version:0.3.19}%{?version}
 # 构建号由 build-rpm.sh 通过 --define build_release=<n> 传入（RELEASE 环境变量），
 # 未传时回到 1。用自定义宏名而不是 rpm 内建的 release 宏：后者被 --define 时
 # 直接报「宏中存在空内容」，构建中断。
@@ -123,6 +125,9 @@ fi
 %{_metainfodir}/io.github.rdpflow.RDPFlow.metainfo.xml
 
 %changelog
+* Thu Dec 04 2026 RDPFlow contributors <yib0601@qq.com> - 0.3.19-1
+- Use a FreeRDP client installed by a companion package under /opt/freerdp-floatbar before falling back to PATH.
+- Make the RPM Version field follow the source version instead of a hardcoded value.
 * Thu Dec 03 2026 RDPFlow contributors <yib0601@qq.com> - 0.3.9-1
 - Anchor the session bar to its own X11 window ID instead of a title lookup, so a rewritten or duplicated title no longer leaves it stuck in the middle of the screen and always visible.
 - Disable FreeRDP's mouse grab while the drawn bar is active so its buttons respond to clicks instead of sending them to the remote session.
