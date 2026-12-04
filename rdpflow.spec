@@ -34,7 +34,7 @@ Requires:       libsecret
 # 定制客户端由 rdpflow-dev 元包拉入；裸装 rdpflow 时仅作建议提示。
 # 下限必须是带 2x DPI 修复的构建：不带下限时 dnf 认为已有的旧客户端已满足建议，
 # 只升 rdpflow 不升客户端，200% 缩放下还是一连就段错误。
-Recommends:     rdpflow-freerdp-floatbar >= 3.33.1-3
+Recommends:     rdpflow-freerdp-floatbar >= 3.33.1-5
 Requires:       hicolor-icon-theme
 # PyGObject 在 import Gtk 时要 cairo-1.0.typelib，gtk4 并不把它当硬依赖拉进来
 # （实测 fedora:44 上装完 gtk4 + python3-gobject 仍报

@@ -1,6 +1,6 @@
 Name:           rdpflow-freerdp-floatbar
 Version:        3.33.1
-Release:        4%{?dist}
+Release:        5%{?dist}
 Summary:        Custom FreeRDP X11 client with light flat oversized floatbar for RDPFlow
 License:        Apache-2.0
 URL:            https://github.com/FreeRDP/FreeRDP
@@ -28,8 +28,8 @@ done
 # 这个包的 %%install 直接从已装好的 /opt 取件：只要 /opt 里还是上次没重编的
 # 二进制，打出来的包就会顶着新构建号发旧代码（公司机 3.33.1-2 就是这么漏的）。
 # 补丁在 create_floatbar() 里打了一行 stamp，装箱前先确认它真的在。
-strings -a %{buildroot}/opt/freerdp-floatbar/bin/xfreerdp | grep -q 'rdpflow-floatbar-stamp:4' || {
-  echo 'ERROR: /opt/freerdp-floatbar/bin/xfreerdp 不含 floatbar stamp 4，先在源码树里重编再打包' >&2
+strings -a %{buildroot}/opt/freerdp-floatbar/bin/xfreerdp | grep -q 'rdpflow-floatbar-stamp:5' || {
+  echo 'ERROR: /opt/freerdp-floatbar/bin/xfreerdp 不含 floatbar stamp 5，先在源码树里重编再打包' >&2
   exit 1
 }
 
@@ -43,6 +43,18 @@ strings -a %{buildroot}/opt/freerdp-floatbar/bin/xfreerdp | grep -q 'rdpflow-flo
 /opt/freerdp-floatbar/lib64/libwinpr3.so.3.33.1
 
 %changelog
+* Thu Dec 04 2026 RDPFlow contributors <yib0601@qq.com> - 3.33.1-5
+- Stop the connection bar from shivering half hidden. Upstream's show/hide
+  animation moves the window one pixel per event loop iteration and only reveals
+  it while the pointer sits in the top 10 px of the session window -- a trigger
+  sized for the stock 26 px bar. This bar is 72 px tall at 1x (144 px at 2x), so
+  the pointer leaves the trigger while still on the bar: the bar retreats a pixel
+  per motion, parks half revealed and creeps back, which reads as flicker plus
+  jitter. Move straight to the target position (mstsc behaviour), drive the
+  trigger off the bar height with a hysteresis band, seed last_motion_y_root so
+  default:hidden still starts hidden, and release the shape pixmap that every
+  repaint used to leak in the X server.
+- Bump the build stamp to rdpflow-floatbar-stamp:5 and assert that in %check.
 * Thu Dec 04 2026 RDPFlow contributors <yib0601@qq.com> - 3.33.1-4
 - Add RDPFlow floatbar build stamp and assert it in %check: this package copies the
   already-installed /opt binary, so without a stamp a stale build could ship under a

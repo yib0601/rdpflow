@@ -76,6 +76,32 @@ DISPLAY=:99 LD_PRELOAD=/tmp/dpishim.so xfreerdp ... /f    # 修复前 exit 139�
 192dpi 下会给出 272px 的按钮塞进 144px 的条。只在 8px 内边距上乘 DPI：
 `btn_width = bar_height - (int)(8 * dpi_scale)`。
 
+## 连接栏半隐抖动：show/hide 触发区不能沿用 26px 的 10px 阈值
+现象：全屏会话里连接栏一直闪、位置抖，鼠标稍动它就半隐半现，标题被切掉一截。
+
+根因在 `xf_floatbar_hide_and_show()`：上游每次事件循环只把窗口移动 1 像素，
+而且判定"鼠标在顶部"用的是写死的 `last_motion_y_root < 10`。这个 10px 是按
+stock bar 的 26px 高度调的；本补丁的 bar 是 72px（2x DPI 下 144px），于是：
+- 鼠标停在 bar 上（y=20..70）时已经判成"离开"，bar 每来一次鼠标移动就上移 1px，
+  几十步后停在半隐状态（露 20px 左右，标题被切）——这就是"抖"
+- 鼠标落回顶部 10px 内又反向爬回来，来回穿越阈值 = "一直闪"
+- 每次 ±1px 都是 `XMoveWindow` + 一次全量重绘（`XShapeCombineMask` + 整条位图），
+  视觉上就是闪
+- 顺带：`xf_floatbar_event_expose()` 每次重绘都新建 shape pixmap 且从不释放，
+  滑一次泄漏几十 KB X 资源
+
+现态：
+- 直接移到目标位置（`y=0` 或 `-height+1`），不做逐像素动画，与 mstsc 一致
+- 触发区按 bar 高度算并带滞回：`show_zone = height+6`、`hide_zone = height+28`，
+  鼠标在两者之间保持当前状态，不会在边界来回翻
+- 鼠标真在条上（`entered`）或正在拖动/缩放时保持显示
+- `create_floatbar()` 把 `last_motion_y_root` 播种成窗口高度，`default:hidden`
+  仍然是"初始隐藏"
+- 暴露时释放 shape pixmap
+
+判据：全屏会话里鼠标在条上拖动不位移、移到远程区条一次性收起、X 事件流里
+不再有连续的 1px `ConfigureNotify`。
+
 ## 打包：客户端必须跟主包一起升，且要断言补丁真在里面
 现象：主包已经是 0.3.20，公司机照样 200% 缩放下 `-11`，栈还是
 `XPutImage ← XCreateBitmapFromData ← xf_floatbar_button_event_expose`。
@@ -90,13 +116,13 @@ DISPLAY=:99 LD_PRELOAD=/tmp/dpishim.so xfreerdp ... /f    # 修复前 exit 139�
 
 判据（两台机器都该一致）：
 ```bash
-rpm -q rdpflow rdpflow-freerdp-floatbar          # 主包 ≥ 0.3.21，客户端 ≥ 3.33.1-4
+rpm -q rdpflow rdpflow-freerdp-floatbar          # 主包 ≥ 0.3.21，客户端 ≥ 3.33.1-5
 strings -a /opt/freerdp-floatbar/bin/xfreerdp | grep rdpflow-floatbar-stamp
-# rdpflow-floatbar-stamp:4
+# rdpflow-floatbar-stamp:5
 sha256sum /opt/freerdp-floatbar/bin/xfreerdp     # 与本地验证过的一致
 ```
 客户端日志里同一行带尺寸，可直接判断 dpi 有没有生效：
-`[create_floatbar]: rdpflow-floatbar-stamp:4 bar=2592x144 button=128 icon=76 dpi=2.00`
+`[create_floatbar]: rdpflow-floatbar-stamp:5 bar=2592x144 button=128 icon=76 dpi=2.00`
 
 ## 必须开 WITH_CAIRO=ON
 rdpflow 的默认画质档位下发 `/smart-sizing:on`（客户端智能缩放）。如果定制版
