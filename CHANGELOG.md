@@ -13,6 +13,10 @@
   `find_freerdp()` 的首选候选名正是 `xfreerdp3`，所以 flatpak 版一定用自带的那个。
   叠加沙箱只有 `--filesystem=home`、看不到 `/opt/freerdp-floatbar`，主机侧怎么装
   定制客户端都影响不到它。现在清单把补丁作为 patch 源应用。
+- **系统 freerdp 再也卸不掉**：`rdpflow` 原来硬依赖发行版的 `freerdp` 包，而它
+  正是"连接栏还是蓝色小框"的来源。RPM/DEB 都改成不再依赖（`Recommends`），
+  唯一受支持的客户端是 `rdpflow-freerdp-floatbar` 装进 `/opt/freerdp-floatbar`
+  的定制版；缺客户端时的提示文案也改成指向该包。
 - **`floatbar.patch` 无法直接用于打包**：补丁头原来是不带路径的裸文件名，只能在
   `client/X11/` 里 `patch -p0`。改成 `a/client/X11/...` 形式，从解压后的源码根
   目录 `patch -p1` 即可，flatpak-builder 与手工构建共用同一份补丁。

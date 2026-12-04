@@ -387,6 +387,9 @@ FreeRDP，无显示器也能跑——所以 CI 里每个包装完都用它当验
 第 2 步只认真实存在且可执行的文件，没装定制包时完全透明。装了
 `rdpflow-freerdp-floatbar` 后重启 RDPFlow 即生效，无需任何 wrapper 或环境变量。
 
+Linux 上受支持的客户端只有第 2 步的定制版：系统 `freerdp` 包不再被依赖
+（RPM 里是 `Recommends`），二者并存时永远是定制版生效，装它没有意义。
+
 需要强制绕开自动探测时：
 
 ```bash

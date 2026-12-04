@@ -80,8 +80,8 @@ Version: ${version}-${revision}
 Architecture: ${arch}
 Maintainer: ${maintainer}
 Installed-Size: ${installed_size}
-Depends: python3 (>= 3.10), python3-gi, gir1.2-gtk-4.0, gir1.2-adw-1, libsecret-1-0, freerdp3-x11 | freerdp-x11 | freerdp2-x11
-Recommends: gnome-keyring
+Depends: python3 (>= 3.10), python3-gi, gir1.2-gtk-4.0, gir1.2-adw-1, libsecret-1-0
+Recommends: gnome-keyring, rdpflow-freerdp-floatbar
 Section: net
 Priority: optional
 Homepage: https://github.com/yib0601/rdpflow

@@ -59,8 +59,5 @@ rdpflow --version                                 # 0.3.15
 rdpflow --self-check | grep freerdp
 ```
 
-连接栏只在全屏模式显示（`show:fullscreen`）。若要临时切回系统原版（原生小蓝条）：
-
-```bash
-RDPFLOW_FREERDP=/usr/bin/xfreerdp rdpflow
-```
+连接栏只在全屏模式显示（`show:fullscreen`）。系统原版 `freerdp` 不需要装，也不要装：
+`rdpflow` 已不依赖它，装了也只是白占磁盘，永远不会被选中。

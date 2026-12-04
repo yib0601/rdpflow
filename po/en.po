@@ -606,8 +606,8 @@ msgid "请先选择一个连接"
 msgstr "Pick a connection first"
 
 #: rdpflow/freerdp.py:62
-msgid "请安装 freerdp 或 freerdp2-x11"
-msgstr "Install freerdp or freerdp2-x11"
+msgid "请安装 rdpflow-freerdp-floatbar（定制客户端装到 /opt/freerdp-floatbar）"
+msgstr "Install rdpflow-freerdp-floatbar (the custom client lands in /opt/freerdp-floatbar)"
 
 #: rdpflow/freerdp.py:61
 msgid "请把 wfreerdp.exe 放进 PATH，或用 RDPFLOW_FREERDP 指定它的完整路径"

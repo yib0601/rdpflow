@@ -86,7 +86,7 @@ def install_hint() -> str:
     """
     if runtime.IS_WINDOWS:
         return _("请把 wfreerdp.exe 放进 PATH，或用 RDPFLOW_FREERDP 指定它的完整路径")
-    return _("请安装 freerdp 或 freerdp2-x11")
+    return _("请安装 rdpflow-freerdp-floatbar（定制客户端装到 /opt/freerdp-floatbar）")
 
 
 def freerdp_version(executable: str | None = None) -> str:

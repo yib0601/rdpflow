@@ -7,11 +7,11 @@ msgstr ""
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-#: rdpflow/ui.py:1125
+#: rdpflow/ui.py:1131
 msgid "FreeRDP 退出码 {code}，请查看日志末尾。"
 msgstr ""
 
-#: rdpflow/ui.py:599
+#: rdpflow/ui.py:608
 msgid "FreeRDP：{version}"
 msgstr ""
 
@@ -19,7 +19,7 @@ msgstr ""
 msgid "IPv6 地址请使用 [地址]:端口 的格式"
 msgstr ""
 
-#: rdpflow/ui.py:246
+#: rdpflow/ui.py:255
 msgid "Linux 远程桌面"
 msgstr ""
 
@@ -31,23 +31,23 @@ msgstr ""
 msgid "RDPFlow：{id}"
 msgstr ""
 
-#: rdpflow/ui.py:1190
+#: rdpflow/ui.py:1196
 msgid "{name} 副本"
 msgstr ""
 
-#: rdpflow/ui.py:1199
+#: rdpflow/ui.py:1205
 msgid "「{name}」及其设置会被删除。"
 msgstr ""
 
-#: rdpflow/ui.py:658
+#: rdpflow/ui.py:667
 msgid "上次连接失败，可以查看日志或尝试兼容模式。"
 msgstr ""
 
-#: rdpflow/ui.py:162
+#: rdpflow/ui.py:171
 msgid "不可用"
 msgstr ""
 
-#: rdpflow/ui.py:593
+#: rdpflow/ui.py:602
 msgid "不可用（{reason}）；「记住密码」已关闭，每次连接手动输入密码"
 msgstr ""
 
@@ -63,32 +63,32 @@ msgstr ""
 msgid "之后新建的连接都用这套配置"
 msgstr ""
 
-#: rdpflow/ui.py:818
+#: rdpflow/ui.py:827
 msgid "以兼容模式重试"
 msgstr ""
 
-#: rdpflow/ui.py:451
+#: rdpflow/ui.py:460
 msgid "以兼容模式重试当前连接"
 msgstr ""
 
-#: rdpflow/ui.py:1049
+#: rdpflow/ui.py:1058
 msgid "会话已启动，但密码没记住：{error}"
 msgstr ""
 
-#: rdpflow/ui.py:1145
+#: rdpflow/ui.py:1151
 msgid "会话没在 {seconds} 秒内退出，已强制结束。强制结束可能让服务端把下一次连接卡在登录界面，那时再连一次就好。"
 msgstr ""
 
-#: rdpflow/ui.py:1122
+#: rdpflow/ui.py:1128
 msgid "会话结束，退出码：{code}"
 msgstr ""
 
-#: rdpflow/ui.py:809
+#: rdpflow/ui.py:818
 msgid "会话诊断"
 msgstr ""
 
-#: rdpflow/ui.py:516
-#: rdpflow/ui.py:689
+#: rdpflow/ui.py:525
+#: rdpflow/ui.py:698
 msgid "会话运行中"
 msgstr ""
 
@@ -104,15 +104,15 @@ msgstr ""
 msgid "保存为新的全局默认"
 msgstr ""
 
-#: rdpflow/ui.py:317
+#: rdpflow/ui.py:326
 msgid "保存常用连接，选择合适的画面预设；出问题时，直接看到失败原因。"
 msgstr ""
 
-#: rdpflow/ui.py:907
+#: rdpflow/ui.py:916
 msgid "保存连接失败：{error}"
 msgstr ""
 
-#: rdpflow/ui.py:718
+#: rdpflow/ui.py:727
 msgid "修改后自动保存。"
 msgstr ""
 
@@ -125,7 +125,7 @@ msgstr ""
 msgid "共享名称只能包含字母、数字、下划线和连字符"
 msgstr ""
 
-#: rdpflow/freerdp.py:266
+#: rdpflow/freerdp.py:281
 msgid "共享目录不存在：{path}"
 msgstr ""
 
@@ -137,7 +137,7 @@ msgstr ""
 msgid "共享麦克风"
 msgstr ""
 
-#: rdpflow/ui.py:201
+#: rdpflow/ui.py:210
 msgid "关于 RDPFlow"
 msgstr ""
 
@@ -146,7 +146,7 @@ msgstr ""
 msgid "关闭"
 msgstr ""
 
-#: rdpflow/ui.py:819
+#: rdpflow/ui.py:828
 msgid "关闭 RDP8 图形管线并使用软件渲染"
 msgstr ""
 
@@ -158,19 +158,19 @@ msgstr ""
 msgid "兼容模式"
 msgstr ""
 
-#: rdpflow/ui.py:659
+#: rdpflow/ui.py:668
 msgid "兼容模式重试"
 msgstr ""
 
-#: rdpflow/ui.py:1208
+#: rdpflow/ui.py:1214
 msgid "删除"
 msgstr ""
 
-#: rdpflow/ui.py:1204
+#: rdpflow/ui.py:1210
 msgid "删除这个连接？"
 msgstr ""
 
-#: rdpflow/ui.py:803
+#: rdpflow/ui.py:812
 msgid "删除连接"
 msgstr ""
 
@@ -178,36 +178,36 @@ msgstr ""
 msgid "单屏全屏"
 msgstr ""
 
-#: rdpflow/ui.py:1278
+#: rdpflow/ui.py:1284
 msgid "发布页上有 {count} 个安装包，请在发布页按自己的发行版挑选。"
 msgstr ""
 
-#: rdpflow/ui.py:1330
+#: rdpflow/ui.py:1336
 msgid "发布页上有完整说明与各形态安装包。"
 msgstr ""
 
-#: rdpflow/update.py:346
+#: rdpflow/update.py:350
 msgid "发布页上没有可用的 Release，检查更新失败"
 msgstr ""
 
-#: rdpflow/update.py:348
+#: rdpflow/update.py:352
 msgid "发布页的数据读不懂：{detail}"
 msgstr ""
 
-#: rdpflow/update.py:347
+#: rdpflow/update.py:351
 msgid "发布页返回了 {detail}，稍后再试"
 msgstr ""
 
-#: rdpflow/ui.py:1334
+#: rdpflow/ui.py:1340
 msgid "发现新版本 {version}"
 msgstr ""
 
-#: rdpflow/update.py:355
+#: rdpflow/update.py:359
 msgid "发现新版本 {version}（当前 {current}）"
 msgstr ""
 
 #: rdpflow/dialogs.py:398
-#: rdpflow/ui.py:1207
+#: rdpflow/ui.py:1213
 msgid "取消"
 msgstr ""
 
@@ -215,11 +215,11 @@ msgstr ""
 msgid "可以先留空，连接时再输入"
 msgstr ""
 
-#: rdpflow/ui.py:600
+#: rdpflow/ui.py:609
 msgid "可执行文件：{path}"
 msgstr ""
 
-#: rdpflow/ui.py:590
+#: rdpflow/ui.py:599
 msgid "可用（「记住密码」正常）"
 msgstr ""
 
@@ -227,11 +227,11 @@ msgstr ""
 msgid "名称"
 msgstr ""
 
-#: rdpflow/ui.py:1031
+#: rdpflow/ui.py:1040
 msgid "启动 FreeRDP：{path}"
 msgstr ""
 
-#: rdpflow/ui.py:1017
+#: rdpflow/ui.py:1026
 msgid "启动失败：{error}"
 msgstr ""
 
@@ -247,19 +247,19 @@ msgstr ""
 msgid "域（可选）"
 msgstr ""
 
-#: rdpflow/ui.py:431
+#: rdpflow/ui.py:440
 msgid "复制日志"
 msgstr ""
 
-#: rdpflow/ui.py:396
+#: rdpflow/ui.py:405
 msgid "复制环境信息"
 msgstr ""
 
-#: rdpflow/ui.py:812
+#: rdpflow/ui.py:821
 msgid "复制诊断日志"
 msgstr ""
 
-#: rdpflow/ui.py:798
+#: rdpflow/ui.py:807
 msgid "复制连接"
 msgstr ""
 
@@ -289,43 +289,43 @@ msgstr ""
 msgid "密码库拒绝了这次写入，密码没有保存"
 msgstr ""
 
-#: rdpflow/ui.py:604
+#: rdpflow/ui.py:613
 msgid "密码库：{state}"
 msgstr ""
 
-#: rdpflow/ui.py:159
+#: rdpflow/ui.py:168
 msgid "尚未检查"
 msgstr ""
 
-#: rdpflow/ui.py:224
+#: rdpflow/ui.py:233
 msgid "工作台"
 msgstr ""
 
-#: rdpflow/ui.py:178
+#: rdpflow/ui.py:187
 msgid "已升级老配置：分辨率改为「自动」，缩放合并为「窗口适配」"
 msgstr ""
 
-#: rdpflow/ui.py:1472
+#: rdpflow/ui.py:1478
 msgid "已复制到剪贴板"
 msgstr ""
 
-#: rdpflow/ui.py:693
+#: rdpflow/ui.py:702
 msgid "已就绪"
 msgstr ""
 
-#: rdpflow/ui.py:896
+#: rdpflow/ui.py:905
 msgid "已恢复默认配置项"
 msgstr ""
 
-#: rdpflow/update.py:354
+#: rdpflow/update.py:358
 msgid "已是最新版本（{version}）"
 msgstr ""
 
-#: rdpflow/ui.py:901
+#: rdpflow/ui.py:910
 msgid "已更新全局默认：之后新建的连接都用这套配置"
 msgstr ""
 
-#: rdpflow/ui.py:1201
+#: rdpflow/ui.py:1207
 msgid "已记住的密码也会从「密码和密钥」里一起删掉，不可恢复。"
 msgstr ""
 
@@ -333,7 +333,7 @@ msgstr ""
 msgid "常用信息保存后，下次只需一次点击。"
 msgstr ""
 
-#: rdpflow/ui.py:341
+#: rdpflow/ui.py:350
 msgid "常用连接"
 msgstr ""
 
@@ -341,8 +341,8 @@ msgstr ""
 msgid "平衡（推荐）"
 msgstr ""
 
-#: rdpflow/ui.py:1276
-#: rdpflow/ui.py:1327
+#: rdpflow/ui.py:1282
+#: rdpflow/ui.py:1333
 msgid "建议下载：{name}"
 msgstr ""
 
@@ -350,21 +350,21 @@ msgstr ""
 msgid "开启"
 msgstr ""
 
-#: rdpflow/ui.py:1383
+#: rdpflow/ui.py:1389
 msgid "开始更新：{name}"
 msgstr ""
 
-#: rdpflow/ui.py:332
+#: rdpflow/ui.py:341
 msgid "开始连接"
 msgstr ""
 
-#: rdpflow/ui.py:1325
+#: rdpflow/ui.py:1331
 msgid "当前版本 {version}"
 msgstr ""
 
 #: rdpflow/dialogs.py:241
-#: rdpflow/ui.py:190
-#: rdpflow/ui.py:275
+#: rdpflow/ui.py:199
+#: rdpflow/ui.py:284
 msgid "快速连接"
 msgstr ""
 
@@ -376,7 +376,7 @@ msgstr ""
 msgid "恢复全局默认"
 msgstr ""
 
-#: rdpflow/ui.py:785
+#: rdpflow/ui.py:794
 msgid "恢复默认"
 msgstr ""
 
@@ -384,7 +384,7 @@ msgstr ""
 msgid "所有显示器"
 msgstr ""
 
-#: rdpflow/freerdp.py:60
+#: rdpflow/freerdp.py:66
 msgid "找不到 RDPFLOW_FREERDP 指定的程序：{path}"
 msgstr ""
 
@@ -396,15 +396,15 @@ msgstr ""
 msgid "把本机麦克风共享给远程：远程「设置 → 声音 → 输入」里会出现一台远程音频输入设备。与上面的「音频」（远程声音往哪播）互不影响。"
 msgstr ""
 
-#: rdpflow/ui.py:786
+#: rdpflow/ui.py:795
 msgid "把这一组配置项还原成全局默认值"
 msgstr ""
 
-#: rdpflow/ui.py:255
+#: rdpflow/ui.py:264
 msgid "搜索连接…"
 msgstr ""
 
-#: rdpflow/ui.py:1025
+#: rdpflow/ui.py:1034
 msgid "收掉了 {count} 个没有正常退出的旧会话进程"
 msgstr ""
 
@@ -412,20 +412,20 @@ msgstr ""
 msgid "改完可「恢复全局默认」，或把当前配置存成新的默认。"
 msgstr ""
 
-#: rdpflow/ui.py:700
+#: rdpflow/ui.py:709
 msgid "断开"
 msgstr ""
 
 #: rdpflow/dialogs.py:487
-#: rdpflow/ui.py:774
+#: rdpflow/ui.py:783
 msgid "断开后自动重试，最多 5 次"
 msgstr ""
 
-#: rdpflow/ui.py:826
+#: rdpflow/ui.py:835
 msgid "断开并立即连一次；画面停在登录界面时用它"
 msgstr ""
 
-#: rdpflow/sessionbar.py:539
+#: rdpflow/sessionbar.py:548
 msgid "断开连接"
 msgstr ""
 
@@ -434,11 +434,11 @@ msgstr ""
 msgid "断线自动重连"
 msgstr ""
 
-#: rdpflow/ui.py:270
+#: rdpflow/ui.py:279
 msgid "新建"
 msgstr ""
 
-#: rdpflow/ui.py:543
+#: rdpflow/ui.py:552
 msgid "新建一个连接，之后就能从这里一键进入。"
 msgstr ""
 
@@ -446,16 +446,16 @@ msgstr ""
 msgid "新建连接"
 msgstr ""
 
-#: rdpflow/freerdp.py:400
+#: rdpflow/freerdp.py:415
 msgid "无法传递连接参数：{error}"
 msgstr ""
 
-#: rdpflow/freerdp.py:422
+#: rdpflow/freerdp.py:437
 msgid "无法写入连接参数文件：{error}"
 msgstr ""
 
-#: rdpflow/freerdp.py:393
-#: rdpflow/freerdp.py:440
+#: rdpflow/freerdp.py:408
+#: rdpflow/freerdp.py:455
 msgid "无法启动 FreeRDP：{error}"
 msgstr ""
 
@@ -467,7 +467,7 @@ msgstr ""
 msgid "无法打开图形界面：{error}"
 msgstr ""
 
-#: rdpflow/ui.py:1462
+#: rdpflow/ui.py:1468
 msgid "无法打开浏览器（{error}），链接已复制"
 msgstr ""
 
@@ -479,17 +479,17 @@ msgstr ""
 msgid "无法读取连接配置，已尽量备份原文件：{error}"
 msgstr ""
 
-#: rdpflow/ui.py:601
+#: rdpflow/ui.py:610
 msgid "显示后端：{backend}"
 msgstr ""
 
 #: rdpflow/dialogs.py:39
 #: rdpflow/dialogs.py:476
-#: rdpflow/ui.py:754
+#: rdpflow/ui.py:763
 msgid "显示方式"
 msgstr ""
 
-#: rdpflow/ui.py:810
+#: rdpflow/ui.py:819
 msgid "显示最近一次 FreeRDP 会话输出"
 msgstr ""
 
@@ -497,26 +497,26 @@ msgstr ""
 msgid "显示远程壁纸"
 msgstr ""
 
-#: rdpflow/ui.py:1449
-#: rdpflow/ui.py:1451
-#: rdpflow/ui.py:1452
+#: rdpflow/ui.py:1455
+#: rdpflow/ui.py:1457
+#: rdpflow/ui.py:1458
 msgid "更新失败：{message}"
 msgstr ""
 
-#: rdpflow/ui.py:1438
-#: rdpflow/ui.py:1441
+#: rdpflow/ui.py:1444
+#: rdpflow/ui.py:1447
 msgid "更新完成，正在重启…"
 msgstr ""
 
-#: rdpflow/ui.py:1440
+#: rdpflow/ui.py:1446
 msgid "更新完成，正在重启应用。"
 msgstr ""
 
-#: rdpflow/ui.py:1282
+#: rdpflow/ui.py:1288
 msgid "最近一次发布：{tag}（{date}）"
 msgstr ""
 
-#: rdpflow/ui.py:427
+#: rdpflow/ui.py:436
 msgid "最近会话日志"
 msgstr ""
 
@@ -528,27 +528,27 @@ msgstr ""
 msgid "未命名连接"
 msgstr ""
 
-#: rdpflow/ui.py:161
+#: rdpflow/ui.py:170
 msgid "未找到"
 msgstr ""
 
-#: rdpflow/freerdp.py:68
+#: rdpflow/freerdp.py:77
 msgid "未找到 FreeRDP，{hint}"
 msgstr ""
 
-#: rdpflow/ui.py:592
+#: rdpflow/ui.py:601
 msgid "未找到 libsecret"
 msgstr ""
 
-#: rdpflow/ui.py:602
+#: rdpflow/ui.py:611
 msgid "未知"
 msgstr ""
 
-#: rdpflow/update.py:343
+#: rdpflow/update.py:347
 msgid "未知原因"
 msgstr ""
 
-#: rdpflow/update.py:348
+#: rdpflow/update.py:352
 msgid "未知格式"
 msgstr ""
 
@@ -556,64 +556,64 @@ msgstr ""
 msgid "本地资源"
 msgstr ""
 
-#: rdpflow/ui.py:1345
+#: rdpflow/ui.py:1351
 msgid "本次更新"
 msgstr ""
 
-#: rdpflow/ui.py:199
-#: rdpflow/ui.py:414
+#: rdpflow/ui.py:208
+#: rdpflow/ui.py:423
 msgid "检查更新"
 msgstr ""
 
-#: rdpflow/ui.py:1297
+#: rdpflow/ui.py:1303
 msgid "检查更新失败：{message}"
 msgstr ""
 
-#: rdpflow/ui.py:1287
+#: rdpflow/ui.py:1293
 msgid "检查更新：{result}"
 msgstr ""
 
-#: rdpflow/ui.py:1381
+#: rdpflow/ui.py:1387
 msgid "正在下载 {name}…"
 msgstr ""
 
-#: rdpflow/ui.py:1419
+#: rdpflow/ui.py:1425
 msgid "正在下载 {percent}%"
 msgstr ""
 
-#: rdpflow/ui.py:1421
+#: rdpflow/ui.py:1427
 msgid "正在下载 {size}…"
 msgstr ""
 
-#: rdpflow/ui.py:1183
+#: rdpflow/ui.py:1189
 msgid "正在以兼容模式重试"
 msgstr ""
 
-#: rdpflow/ui.py:1400
+#: rdpflow/ui.py:1406
 msgid "正在安装…"
 msgstr ""
 
-#: rdpflow/ui.py:1140
+#: rdpflow/ui.py:1146
 msgid "正在断开连接"
 msgstr ""
 
-#: rdpflow/ui.py:1138
+#: rdpflow/ui.py:1144
 msgid "正在断开连接；若进程未及时退出，将强制结束。"
 msgstr ""
 
-#: rdpflow/ui.py:1247
+#: rdpflow/ui.py:1253
 msgid "正在检查更新…"
 msgstr ""
 
-#: rdpflow/ui.py:1164
+#: rdpflow/ui.py:1170
 msgid "正在重新连接"
 msgstr ""
 
-#: rdpflow/ui.py:1469
+#: rdpflow/ui.py:1475
 msgid "没有可复制的内容"
 msgstr ""
 
-#: rdpflow/ui.py:1376
+#: rdpflow/ui.py:1382
 msgid "没有找到适合当前系统的安装包，已打开发布页。"
 msgstr ""
 
@@ -625,7 +625,7 @@ msgstr ""
 msgid "清晰优先"
 msgstr ""
 
-#: rdpflow/freerdp.py:96
+#: rdpflow/freerdp.py:105
 msgid "版本未知"
 msgstr ""
 
@@ -643,7 +643,7 @@ msgstr ""
 
 #: rdpflow/dialogs.py:36
 #: rdpflow/dialogs.py:464
-#: rdpflow/ui.py:728
+#: rdpflow/ui.py:737
 msgid "画面预设"
 msgstr ""
 
@@ -651,11 +651,11 @@ msgstr ""
 msgid "留空表示不改动已记住的密码"
 msgstr ""
 
-#: rdpflow/ui.py:1033
+#: rdpflow/ui.py:1042
 msgid "目标：{endpoint}；画质：{quality}；画布：{canvas}"
 msgstr ""
 
-#: rdpflow/ui.py:1351
+#: rdpflow/ui.py:1357
 msgid "稍后"
 msgstr ""
 
@@ -665,22 +665,22 @@ msgstr ""
 
 #: rdpflow/dialogs.py:37
 #: rdpflow/dialogs.py:468
-#: rdpflow/ui.py:736
+#: rdpflow/ui.py:745
 msgid "窗口分辨率"
 msgstr ""
 
 #: rdpflow/dialogs.py:40
 #: rdpflow/dialogs.py:480
-#: rdpflow/ui.py:762
+#: rdpflow/ui.py:771
 msgid "窗口适配"
 msgstr ""
 
-#: rdpflow/ui.py:1043
+#: rdpflow/ui.py:1052
 msgid "窗口适配：{fit}"
 msgstr ""
 
-#: rdpflow/ui.py:418
-#: rdpflow/ui.py:1352
+#: rdpflow/ui.py:427
+#: rdpflow/ui.py:1358
 msgid "立即更新"
 msgstr ""
 
@@ -696,15 +696,15 @@ msgstr ""
 msgid "端口必须是数字"
 msgstr ""
 
-#: rdpflow/ui.py:346
+#: rdpflow/ui.py:355
 msgid "管理连接"
 msgstr ""
 
-#: rdpflow/ui.py:681
+#: rdpflow/ui.py:690
 msgid "经网关 {host}"
 msgstr ""
 
-#: rdpflow/ui.py:794
+#: rdpflow/ui.py:803
 msgid "编辑完整配置"
 msgstr ""
 
@@ -736,7 +736,7 @@ msgstr ""
 msgid "网关端口必须在 1–65535 之间"
 msgstr ""
 
-#: rdpflow/update.py:343
+#: rdpflow/update.py:347
 msgid "网络不通，检查更新失败：{detail}"
 msgstr ""
 
@@ -752,7 +752,7 @@ msgstr ""
 msgid "自动（跟随本机）"
 msgstr ""
 
-#: rdpflow/ui.py:196
+#: rdpflow/ui.py:205
 msgid "菜单"
 msgstr ""
 
@@ -768,8 +768,8 @@ msgstr ""
 msgid "证书校验"
 msgstr ""
 
-#: rdpflow/ui.py:200
-#: rdpflow/ui.py:379
+#: rdpflow/ui.py:209
+#: rdpflow/ui.py:388
 msgid "诊断信息"
 msgstr ""
 
@@ -777,15 +777,15 @@ msgstr ""
 msgid "请使用已经解析的主机地址和端口"
 msgstr ""
 
-#: rdpflow/ui.py:1180
+#: rdpflow/ui.py:1186
 msgid "请先选择一个连接"
 msgstr ""
 
-#: rdpflow/freerdp.py:80
-msgid "请安装 freerdp 或 freerdp2-x11"
+#: rdpflow/freerdp.py:89
+msgid "请安装 rdpflow-freerdp-floatbar（定制客户端装到 /opt/freerdp-floatbar）"
 msgstr ""
 
-#: rdpflow/freerdp.py:79
+#: rdpflow/freerdp.py:88
 msgid "请把 wfreerdp.exe 放进 PATH，或用 RDPFLOW_FREERDP 指定它的完整路径"
 msgstr ""
 
@@ -793,7 +793,7 @@ msgstr ""
 msgid "请输入远程主机地址"
 msgstr ""
 
-#: rdpflow/ui.py:406
+#: rdpflow/ui.py:415
 msgid "软件更新"
 msgstr ""
 
@@ -805,24 +805,24 @@ msgstr ""
 msgid "输入登录密码"
 msgstr ""
 
-#: rdpflow/ui.py:389
+#: rdpflow/ui.py:398
 msgid "运行环境"
 msgstr ""
 
-#: rdpflow/ui.py:372
-#: rdpflow/ui.py:649
+#: rdpflow/ui.py:381
+#: rdpflow/ui.py:658
 msgid "返回首页"
 msgstr ""
 
-#: rdpflow/ui.py:488
+#: rdpflow/ui.py:497
 msgid "还没有匹配的连接"
 msgstr ""
 
-#: rdpflow/ui.py:541
+#: rdpflow/ui.py:550
 msgid "还没有常用连接"
 msgstr ""
 
-#: rdpflow/ui.py:998
+#: rdpflow/ui.py:1007
 msgid "这个连接已经有一个会话在运行"
 msgstr ""
 
@@ -850,30 +850,30 @@ msgstr ""
 msgid "远程共享名称"
 msgstr ""
 
-#: rdpflow/ui.py:189
+#: rdpflow/ui.py:198
 msgid "远程桌面工作台"
 msgstr ""
 
 #: rdpflow/dialogs.py:38
 #: rdpflow/dialogs.py:472
-#: rdpflow/ui.py:745
+#: rdpflow/ui.py:754
 msgid "远程桌面缩放"
 msgstr ""
 
-#: rdpflow/ui.py:1041
+#: rdpflow/ui.py:1050
 msgid "远程桌面缩放：{scale}%"
 msgstr ""
 
-#: rdpflow/ui.py:312
+#: rdpflow/ui.py:321
 msgid "远程桌面，少一点折腾。"
 msgstr ""
 
 #: rdpflow/dialogs.py:287
 #: rdpflow/dialogs.py:363
 #: rdpflow/dialogs.py:417
-#: rdpflow/ui.py:221
-#: rdpflow/ui.py:520
-#: rdpflow/ui.py:704
+#: rdpflow/ui.py:230
+#: rdpflow/ui.py:529
+#: rdpflow/ui.py:713
 msgid "连接"
 msgstr ""
 
@@ -885,40 +885,40 @@ msgstr ""
 msgid "连接到 {endpoint}"
 msgstr ""
 
-#: rdpflow/freerdp.py:288
+#: rdpflow/freerdp.py:303
 msgid "连接参数不能包含换行符"
 msgstr ""
 
-#: rdpflow/ui.py:691
+#: rdpflow/ui.py:700
 msgid "连接失败"
 msgstr ""
 
-#: rdpflow/ui.py:381
+#: rdpflow/ui.py:390
 msgid "连接失败时，先确认 FreeRDP、显示后端和目标主机状态。"
 msgstr ""
 
-#: rdpflow/ui.py:1126
+#: rdpflow/ui.py:1132
 msgid "连接失败，诊断面板已记录原因"
 msgstr ""
 
-#: rdpflow/ui.py:978
+#: rdpflow/ui.py:987
 msgid "连接已保存"
 msgstr ""
 
-#: rdpflow/ui.py:971
+#: rdpflow/ui.py:980
 msgid "连接已保存，但密码没记住：{error}"
 msgstr ""
 
-#: rdpflow/ui.py:1223
+#: rdpflow/ui.py:1229
 msgid "连接已删除"
 msgstr ""
 
 #: rdpflow/dialogs.py:457
-#: rdpflow/ui.py:716
+#: rdpflow/ui.py:725
 msgid "连接配置"
 msgstr ""
 
-#: rdpflow/sessionbar.py:538
+#: rdpflow/sessionbar.py:547
 msgid "退出全屏"
 msgstr ""
 
@@ -938,15 +938,15 @@ msgstr ""
 msgid "配置文件结构不正确"
 msgstr ""
 
-#: rdpflow/ui.py:605
+#: rdpflow/ui.py:614
 msgid "配置文件：{path}"
 msgstr ""
 
-#: rdpflow/ui.py:825
+#: rdpflow/ui.py:834
 msgid "重新连接"
 msgstr ""
 
-#: rdpflow/ui.py:1483
+#: rdpflow/ui.py:1489
 msgid "面向 Linux 日常远程 Windows 的现代连接工具。"
 msgstr ""
 
@@ -958,7 +958,7 @@ msgstr ""
 msgid "首次信任（推荐）"
 msgstr ""
 
-#: rdpflow/ui.py:597
+#: rdpflow/ui.py:606
 msgid "；FreeRDP 错误：{error}"
 msgstr ""
 

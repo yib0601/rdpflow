@@ -28,7 +28,11 @@ Requires:       python3-gobject
 Requires:       gtk4
 Requires:       libadwaita
 Requires:       libsecret
-Requires:       freerdp
+# 不再硬依赖发行版的 freerdp：唯一受支持的客户端是 rdpflow-freerdp-floatbar
+# 装进 /opt/freerdp-floatbar 的定制版（浅色自适应连接栏）。留着 Requires 会让
+# 系统原版 freerdp 永远卸不掉，而它正是"连接栏还是蓝色小框"的来源。
+# 定制客户端由 rdpflow-dev 元包拉入；裸装 rdpflow 时仅作建议提示。
+Recommends:     rdpflow-freerdp-floatbar
 Requires:       hicolor-icon-theme
 # PyGObject 在 import Gtk 时要 cairo-1.0.typelib，gtk4 并不把它当硬依赖拉进来
 # （实测 fedora:44 上装完 gtk4 + python3-gobject 仍报
@@ -125,6 +129,9 @@ fi
 %{_metainfodir}/io.github.rdpflow.RDPFlow.metainfo.xml
 
 %changelog
+* Thu Dec 04 2026 RDPFlow contributors <yib0601@qq.com> - 0.3.19-2
+- Drop the hard dependency on the distribution freerdp package so the system client can be removed entirely; the custom /opt/freerdp-floatbar build is the supported client and is now only recommended.
+
 * Thu Dec 04 2026 RDPFlow contributors <yib0601@qq.com> - 0.3.19-1
 - Use a FreeRDP client installed by a companion package under /opt/freerdp-floatbar before falling back to PATH.
 - Make the RPM Version field follow the source version instead of a hardcoded value.
