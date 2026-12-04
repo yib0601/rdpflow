@@ -29,10 +29,15 @@ from .dialogs import (
     QuickConnectDialog,
 )
 from .freerdp import (
+    EXIT_CRASHED,
+    EXIT_FAILED,
+    EXIT_SERVER,
+    EXIT_USER,
     STOP_GRACE_SECONDS,
     FreeRDPError,
     FreeRDPLauncher,
     SessionHandle,
+    classify_exit,
     find_freerdp,
     freerdp_version,
     window_title,
@@ -68,6 +73,14 @@ from .update import (
 
 
 ASSET_DIR = runtime.bundle_dir() / "assets"
+
+# 会话收场的四种来历，日志与提示语用的同一份措辞。
+EXIT_REASON_LABELS = {
+    EXIT_USER: _("本机断开"),
+    EXIT_SERVER: _("服务端断开"),
+    EXIT_CRASHED: _("客户端崩溃"),
+    EXIT_FAILED: _("连接失败"),
+}
 
 
 def load_styles() -> None:
@@ -1123,10 +1136,28 @@ class RDPFlowWindow(Adw.ApplicationWindow):
         self.flush_pending_output()
         stopped = profile_id in self.stopping_sessions
         self.stopping_sessions.discard(profile_id)
-        self.sessions.pop(profile_id, None)
+        session = self.sessions.pop(profile_id, None)
         self.hide_session_bar(profile_id)
-        self.append_log(_("会话结束，退出码：{code}").format(code=code))
-        if code and not stopped and code not in (11, 145):
+        recent = session.recent_output if session is not None else ()
+        reason = classify_exit(code, stopped, recent)
+        self.append_log(
+            _("会话结束，退出码：{code}（{reason}）").format(
+                code=code, reason=EXIT_REASON_LABELS[reason]
+            )
+        )
+        if reason == EXIT_SERVER:
+            self.append_log(
+                _(
+                    "服务端结束了这条会话：在别处登录接管、管理员注销或被网络设备切断时会这样。"
+                )
+            )
+        if reason == EXIT_CRASHED:
+            self.failed_id = profile_id
+            self.last_error = _("FreeRDP 异常退出（退出码 {code}），请查看日志末尾。").format(
+                code=code
+            )
+            self.show_toast(_("客户端异常退出，诊断面板已记录原因"))
+        elif reason == EXIT_FAILED:
             self.failed_id = profile_id
             self.last_error = _("FreeRDP 退出码 {code}，请查看日志末尾。").format(code=code)
             self.show_toast(_("连接失败，诊断面板已记录原因"))

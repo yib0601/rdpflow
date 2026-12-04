@@ -12,12 +12,17 @@ from unittest.mock import Mock, patch
 
 from rdpflow import runtime
 from rdpflow.freerdp import (
+    EXIT_CRASHED,
+    EXIT_FAILED,
+    EXIT_SERVER,
+    EXIT_USER,
     SESSION_ENV,
     STOP_GRACE_SECONDS,
     FreeRDPError,
     FreeRDPLauncher,
     SessionHandle,
     build_arguments,
+    classify_exit,
     find_freerdp,
     floatbar_stamp,
     reap_stale_sessions,
@@ -384,6 +389,63 @@ class FloatbarStampTests(unittest.TestCase):
 
     def test_unreadable_path_is_not_an_error(self):
         self.assertIsNone(floatbar_stamp("/nonexistent/xfreerdp"))
+
+
+class ExitReasonTests(unittest.TestCase):
+    """会话是怎么结束的：退出码 0 既可能是用户点断开，也可能是被服务端踢了。"""
+
+    def test_floatbar_close_is_a_local_disconnect(self):
+        """实机日志：点连接栏 CLOSE 后 FreeRDP 打这两行，退出码 0。"""
+        tail = [
+            "[ERROR][com.freerdp.core] - [freerdp_abort_connect_context]: ERRCONNECT_CONNECT_CANCELLED [0x0002000B]",
+            "[WARN][com.freerdp.client.x11] - [xf_Pointer_get_window]: xf_Pointer: Invalid window",
+        ]
+        self.assertEqual(classify_exit(0, False, tail), EXIT_USER)
+
+    def test_server_side_disconnect_wins_over_the_cancelled_noise(self):
+        tail = [
+            "[ERROR][com.freerdp.core.rdp] - [rdp_set_error_info]: ERRINFO_DISCONNECTED_BY_OTHER_CONNECTION [0x00000008]",
+            "[ERROR][com.freerdp.core] - [freerdp_abort_connect_context]: ERRCONNECT_CONNECT_CANCELLED [0x0002000B]",
+        ]
+        self.assertEqual(classify_exit(0, False, tail), EXIT_SERVER)
+
+    def test_signal_death_is_a_crash(self):
+        self.assertEqual(classify_exit(-11, False, ()), EXIT_CRASHED)
+
+    def test_requested_stop_stays_local_even_if_the_server_also_logged(self):
+        tail = ["[ERROR][com.freerdp.core.rdp] - ERRINFO_LOGOFF_BY_USER [0x0000000C]"]
+        self.assertEqual(classify_exit(0, True, tail), EXIT_USER)
+
+    def test_unknown_nonzero_code_without_evidence_is_a_failure(self):
+        self.assertEqual(classify_exit(1, False, ["[ERROR] something broke"]), EXIT_FAILED)
+
+    def test_quiet_codes_keep_the_old_behaviour(self):
+        for code in (0, 11, 145):
+            self.assertEqual(classify_exit(code, False, ()), EXIT_USER)
+
+    def test_launch_keeps_the_tail_for_the_verdict(self):
+        with tempfile.TemporaryDirectory() as directory:
+            fake = Path(directory) / "fake-xfreerdp"
+            fake.write_text(
+                "#!/usr/bin/python3\n"
+                "print('ERRINFO_DISCONNECTED_BY_OTHER_CONNECTION [0x00000008]')\n",
+                encoding="utf-8",
+            )
+            fake.chmod(0o700)
+            finished = threading.Event()
+            result = {}
+            launcher = FreeRDPLauncher(str(fake))
+            handle = launcher.launch(
+                Connection(host="192.0.2.10"),
+                None,
+                lambda line: None,
+                lambda code: (result.setdefault("code", code), finished.set()),
+            )
+            self.assertTrue(finished.wait(5), "fake FreeRDP did not exit")
+            handle.process.wait(timeout=5)
+            self.assertEqual(
+                classify_exit(result["code"], False, handle.recent_output), EXIT_SERVER
+            )
 
 
 if __name__ == "__main__":

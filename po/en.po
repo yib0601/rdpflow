@@ -87,8 +87,32 @@ msgid "会话没在 {seconds} 秒内退出，已强制结束。强制结束可�
 msgstr "The session did not exit within {seconds} s, so it was killed. A killed session can leave the server stuck on the sign-in screen for the next connection; reconnecting once clears it."
 
 #: rdpflow/ui.py:1026
-msgid "会话结束，退出码：{code}"
-msgstr "Session ended with exit code {code}"
+msgid "会话结束，退出码：{code}（{reason}）"
+msgstr "Session ended with exit code {code} ({reason})"
+
+#: rdpflow/ui.py
+msgid "服务端结束了这条会话：在别处登录接管、管理员注销或被网络设备切断时会这样。"
+msgstr "The server ended this session: another logon took it over, an administrator signed you out, or a network device cut the connection."
+
+#: rdpflow/ui.py
+msgid "本机断开"
+msgstr "Disconnected here"
+
+#: rdpflow/ui.py
+msgid "服务端断开"
+msgstr "Disconnected by the server"
+
+#: rdpflow/ui.py
+msgid "客户端崩溃"
+msgstr "Client crashed"
+
+#: rdpflow/ui.py
+msgid "FreeRDP 异常退出（退出码 {code}），请查看日志末尾。"
+msgstr "FreeRDP died unexpectedly (exit code {code}); check the end of the log."
+
+#: rdpflow/ui.py
+msgid "客户端异常退出，诊断面板已记录原因"
+msgstr "The client died unexpectedly; the diagnostics panel recorded why"
 
 #: rdpflow/ui.py:756
 msgid "会话诊断"
@@ -850,9 +874,6 @@ msgstr "You are on the latest version ({version})"
 
 msgid "建议下载：{name}"
 msgstr "Recommended download: {name}"
-
-msgid "打开发布页"
-msgstr "Open release page"
 
 msgid "立即更新"
 msgstr "Update now"

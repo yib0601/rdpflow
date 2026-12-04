@@ -7,9 +7,10 @@ import subprocess
 import sys
 import threading
 import time
-from dataclasses import dataclass
+from collections import deque
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable
+from typing import Callable, Iterable
 
 from . import runtime
 
@@ -129,6 +130,63 @@ def floatbar_stamp(executable: str | None = None) -> str | None:
         return None
     tail = data[index : index + 64].split(b"\x00", 1)[0]
     return tail.decode("ascii", "replace")
+
+
+# 会话收场的四种来历。界面按它选提示语，日志按它写"谁先松的手"。
+EXIT_USER = "user"
+EXIT_SERVER = "server"
+EXIT_CRASHED = "crashed"
+EXIT_FAILED = "failed"
+
+# 判断退出原因只看末尾这么多行：FreeRDP 收到断开原因后立刻就把这几行打出来，
+# 而前面几千行是逐帧的 gfx/音频告警，留着只会把信号挤掉。
+EXIT_TAIL_LINES = 200
+
+# 服务端结束会话时 FreeRDP 打印的断开原因（rdp_set_error_info）。
+SERVER_DISCONNECT_MARKERS = (
+    "ERRINFO_RPC_INITIATED_DISCONNECT",
+    "ERRINFO_DISCONNECTED_BY_OTHER_CONNECTION",
+    "ERRINFO_LOGOFF_BY_USER",
+)
+
+# 客户端自己收场的痕迹。ERRCONNECT_CONNECT_CANCELLED 是"连接上下文被中止"的
+# 通用收尾，xfreerdp 正常退出也会打；窗口先失效说明停的是客户端这一侧
+# （点了连接栏的 CLOSE、关了会话窗口，或收到 SIGTERM）。
+CLIENT_DISCONNECT_MARKERS = (
+    "ERRCONNECT_CONNECT_CANCELLED",
+    "xf_Pointer: Invalid window",
+)
+
+# 这两个非零码一直按"正常收场"处理，不升级成报错 —— 分类要沿用同一份判断，
+# 否则会把以前静默结束的会话变成红字提示。
+QUIET_EXIT_CODES = (11, 145)
+
+
+def classify_exit(
+    code: int, stop_requested: bool, recent_output: Iterable[str] = ()
+) -> str:
+    """一次会话是被谁结束的。
+
+    只看退出码分不清"用户点断开"和"服务端把人踢了"：两者都是 0，日志里也都有
+    一行 ``ERRCONNECT_CONNECT_CANCELLED``。差别在最后几行 —— 服务端侧会带一条
+    ``ERRINFO_*`` 断开原因，客户端侧只有窗口销毁的痕迹。把 0 一律当成功会漏报
+    "被踢"，把 0 一律当失败又会在每次主动断开时弹错，所以按证据顺序判：
+    负退出码（信号）→ 本进程请求的断开 → 日志里的服务端原因 → 客户端收场。
+    """
+    if code < 0:
+        return EXIT_CRASHED
+    if stop_requested:
+        return EXIT_USER
+    # 服务端原因优先于客户端痕迹，与行序无关：ERRCONNECT_CONNECT_CANCELLED 是
+    # 每条会话的收尾，被踢的会话也有它，只看"最后一行"会把服务端断开读成本机断开。
+    lines = list(recent_output)
+    if any(marker in line for line in lines for marker in SERVER_DISCONNECT_MARKERS):
+        return EXIT_SERVER
+    if any(marker in line for line in lines for marker in CLIENT_DISCONNECT_MARKERS):
+        return EXIT_USER
+    if code == 0 or code in QUIET_EXIT_CODES:
+        return EXIT_USER
+    return EXIT_FAILED
 
 
 def _session_environment(connection_id: str) -> dict[str, str]:
@@ -331,6 +389,10 @@ class SessionHandle:
     connection: Connection
     stop_requested: bool = False
     reaped: int = 0
+    # 采集线程顺手留下的末尾输出，退出后交给 classify_exit 判断"谁先松的手"。
+    recent_output: deque[str] = field(
+        default_factory=lambda: deque(maxlen=EXIT_TAIL_LINES)
+    )
 
     @property
     def running(self) -> bool:
@@ -393,17 +455,27 @@ class FreeRDPLauncher:
         else:
             process = self._spawn_with_file(arguments, connection.id)
 
+        recent: deque[str] = deque(maxlen=EXIT_TAIL_LINES)
+
         def collect() -> None:
             assert process.stdout is not None
             try:
                 for line in process.stdout:
-                    on_output(line.rstrip("\n"))
+                    text = line.rstrip("\n")
+                    recent.append(text)
+                    on_output(text)
             finally:
                 process.stdout.close()
                 on_exit(process.wait())
 
+        handle = SessionHandle(
+            process=process,
+            connection=connection,
+            reaped=reaped,
+            recent_output=recent,
+        )
         threading.Thread(target=collect, name="rdpflow-session", daemon=True).start()
-        return SessionHandle(process=process, connection=connection, reaped=reaped)
+        return handle
 
     def _spawn_with_fd(self, arguments: list[str], session_id: str) -> subprocess.Popen[str]:
         """POSIX：匿名管道 + /args-from:fd:<n>，密码不落盘、不进 argv。"""
