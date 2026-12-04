@@ -175,6 +175,11 @@ jobs:
           set -euo pipefail
           # 依赖走真实仓库解析：这一步同时验证了 Depends 写得对不对。
           sudo apt-get install -y --no-install-recommends ./dist/*.deb
+          # rdpflow 只把定制客户端列进 Recommends（Deb 仓库里没有它），自检找不到
+          # xfreerdp 就非零退出。装发行版客户端当替身，让 freerdp 分支真跑一遍。
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends freerdp3-x11 \
+            || sudo apt-get install -y --no-install-recommends freerdp2-x11
           rdpflow --version
           rdpflow --self-check
           python3 -c 'import sys; sys.path.insert(0, "/usr/lib"); import rdpflow; print(rdpflow.__version__)'
@@ -189,6 +194,9 @@ jobs:
             exit 0
           fi
           sudo dnf install -y dist/*.rpm
+          # 同 deb：定制客户端不在仓库里，装发行版 freerdp 当替身，
+          # 否则自检会因为找不到客户端非零退出。
+          sudo dnf install -y freerdp
           rdpflow --version
           rdpflow --self-check
 
@@ -590,6 +598,13 @@ jobs:
           else
             dnf install -y dist/*.rpm
           fi
+          # 定制客户端只写在 Recommends 里，仓库里没有它；装发行版 freerdp 当替身，
+          # 让下面的自检有客户端可找（它不参与 Depends）。
+          if [ "${{ matrix.distro }}" = "ubuntu" ]; then
+            apt-get install -y freerdp3-x11 || apt-get install -y freerdp2-x11
+          else
+            dnf install -y freerdp
+          fi
           ${{ matrix.query }}
           test -x /usr/bin/rdpflow
           test -f ${{ matrix.bindir }}/rdpflow/layout.py
@@ -601,7 +616,7 @@ jobs:
         run: |
           set -euo pipefail
           rdpflow --version
-          # FreeRDP 由包依赖装进来；自检在这里必须全绿。
+          # 自检在这里必须全绿：客户端由上一个步骤的替身包提供。
           rdpflow --self-check
           python3 - <<'PY'
           import sys
