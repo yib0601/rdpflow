@@ -1,5 +1,5 @@
 Name:           rdpflow-dev
-Version:        %{!?version:0.3.23}%{?version}
+Version:        %{!?version:0.3.24}%{?version}
 Release:        1%{?dist}
 Summary:        RDPFlow dev meta-package (light flat adaptive floatbar)
 License:        GPL-3.0-or-later
@@ -21,6 +21,12 @@ Installing this package with dnf pulls in every runtime dependency automatically
 %files
 
 %changelog
+* Thu Dec 04 2026 RDPFlow contributors <yib0601@qq.com> - 0.3.24-1
+- Track rdpflow 0.3.24 (session end reasons) and rdpflow-freerdp-floatbar 3.33.1-6
+  (first client built with the PulseAudio backend, so remote audio works).
+* Thu Dec 04 2026 RDPFlow contributors <yib0601@qq.com> - 0.3.23-2
+- Require rdpflow-freerdp-floatbar >= 3.33.1-6: that is the first build with the
+  PulseAudio backend compiled in, so remote audio and the microphone actually work.
 * Thu Dec 04 2026 RDPFlow contributors <yib0601@qq.com> - 0.3.23-1
 - Track rdpflow 0.3.23 and rdpflow-freerdp-floatbar 3.33.1-5 (connection bar no
   longer shivers half hidden).

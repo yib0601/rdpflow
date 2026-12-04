@@ -3,6 +3,25 @@
 本文件格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.3.24] - 2026-12-04
+
+### Added
+
+- **会话收场的原因分成本机断开 / 服务端断开 / 客户端崩溃 / 连接失败四类**：以前只看
+  退出码，而 FreeRDP 无论谁先松手都打同一行 `ERRCONNECT_CONNECT_CANCELLED`、退出码
+  0 —— 被服务端踢下线在界面上和"自己点断开"一模一样。现在采集线程留下末尾 200 行，
+  按 `ERRINFO_*` 断开原因判服务端（并说明可能是别处登录接管或被管理员注销）、按
+  `xf_Pointer: Invalid window` 判客户端收场、负退出码判崩溃，三者都不占的才报连接失败。
+
+### Fixed
+
+- **远程声音与麦克风一直没生效**：定制客户端 3.33.1-5 及更早是在没装
+  `pulseaudio-libs-devel` 的机器上配置的，cmake 于是把 PulseAudio 后端静默关掉，
+  rdpsnd 只剩 `fake` 与 `oss`（日志里 `Loaded fake backend for rdpsnd`、
+  `oss entry returns error 20`），`/audio-mode:redirect` 和 `/microphone` 下发什么都没用。
+  现按 `WITH_PULSE=ON` 重编为 3.33.1-6，主包 `Recommends` 与 dev 元包的客户端下限
+  一并提到 `>= 3.33.1-6`。
+
 ## [0.3.23] - 2026-12-04
 
 从 0.3.20 直升的机器这一版一次拿全：0.3.21（`Recommends` 加版本下限、客户端

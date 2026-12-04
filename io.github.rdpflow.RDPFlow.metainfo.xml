@@ -53,6 +53,12 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="0.3.24" date="2026-12-04">
+      <description>
+        <p>Sessions now report how they ended: user disconnect, server-side disconnect, client crash or connection failure. FreeRDP prints the same disconnect line with exit code 0 whichever side let go first, so being kicked off used to look exactly like clicking Disconnect.</p>
+        <p>Remote audio and the microphone work again: the custom client was configured on a machine without the PulseAudio development files, so the audio backend was silently left out and every redirected sound was dropped.</p>
+      </description>
+    </release>
     <release version="0.3.23" date="2026-12-04">
       <description>
         <p>Stop the connection bar from shivering half hidden: jump straight to the target position instead of one pixel per event, key the show/hide trigger off the bar height with a hysteresis band, and release the shape pixmap that every repaint leaked.</p>
