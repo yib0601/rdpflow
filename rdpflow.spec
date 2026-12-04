@@ -6,7 +6,7 @@
 Name:           rdpflow
 # 版本号可被 build-rpm.sh 的 --define "version <v>" 覆盖；未传时用这里的默认值。
 # 写死会导致「源码已经 0.3.20、打出来的包还是 0.3.17」，装完行为与源码不符。
-Version:        %{!?version:0.3.25}%{?version}
+Version:        %{!?version:0.3.26}%{?version}
 # 构建号由 build-rpm.sh 通过 --define build_release=<n> 传入（RELEASE 环境变量），
 # 未传时回到 1。用自定义宏名而不是 rpm 内建的 release 宏：后者被 --define 时
 # 直接报「宏中存在空内容」，构建中断。
@@ -131,6 +131,17 @@ fi
 %{_metainfodir}/io.github.rdpflow.RDPFlow.metainfo.xml
 
 %changelog
+* Thu Dec 04 2026 RDPFlow contributors <yib0601@qq.com> - 0.3.26-1
+- Find the update channel of a system-package install: RPM puts the package in
+  /usr/libexec/rdpflow and deb in /usr/lib/rdpflow, neither of which is site-packages,
+  so the old check took them for a source tree and offered a wheel -- while a minimal
+  python3 on Debian/openSUSE has no pip at all, so "Update now" died on `No module named
+  pip`. The package family now comes from /etc/os-release (ID and ID_LIKE), and an
+  unpacked portable bundle is recognised by its bin/rdpflow launcher wherever it lives.
+- Install wheels without pip: a pure-Python wheel is a zip, and unpacking it into
+  site-packages gives the same result as `pip install --force-reinstall --no-deps`.
+  The fallback only runs when pip itself is unusable (`No module named pip`, PEP 668
+  externally-managed-environment); errors about the package are still reported as-is.
 * Thu Dec 04 2026 RDPFlow contributors <yib0601@qq.com> - 0.3.25-1
 - Keep the connection bar on screen instead of letting it hover-hide: a fullscreen
   session grabs the pointer, so the MotionNotify the floatbar used to follow never

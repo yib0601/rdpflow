@@ -53,6 +53,12 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="0.3.26" date="2026-12-04">
+      <description>
+        <p>Updating a system-package install no longer dies on "No module named pip". RPM and deb put the package under /usr/libexec/rdpflow and /usr/lib/rdpflow, outside site-packages, so it was taken for a source tree and offered a wheel, while a minimal python3 on Debian or openSUSE ships without pip at all. The channel now comes from /etc/os-release, and an unpacked portable bundle is recognised by its bin/rdpflow launcher.</p>
+        <p>Installing a wheel no longer depends on pip: a pure-Python wheel is unpacked straight into site-packages when pip is missing or refuses to write there, with the previous version's leftover modules removed.</p>
+      </description>
+    </release>
     <release version="0.3.25" date="2026-12-04">
       <description>
         <p>Stop the connection bar from flickering and shivering. A fullscreen session grabs the pointer, so the motion events its hover-hide logic listened for never arrived and the bar only replayed its one-pixel walk. It now stays put, and is smaller: 1000x40 instead of 1600x72 inside a 1920-wide session.</p>

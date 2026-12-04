@@ -38,6 +38,33 @@ _VERSION_RE = re.compile(r"(\d+(?:\.\d+)*)")
 # 校验和/签名/说明文件不该被当成安装包推荐给用户。
 SKIP_SUFFIXES = (".sha256", ".sha512", ".asc", ".sig", ".txt")
 
+# 系统包安装的位置：RPM 把包放进 /usr/libexec/rdpflow，deb 放进 /usr/lib/rdpflow，
+# 都不在 site-packages 下。只按 site-packages 判断会把这些安装认成源码树，进而推荐
+# wheel —— Debian/openSUSE 的最小 python3 连 pip 都没有，点「立即更新」会死在
+# `No module named pip`，而用户本来只需要一个 .rpm/.deb。
+SYSTEM_PREFIXES = ("/usr/libexec", "/usr/lib", "/usr/lib64", "/usr/share")
+
+# /etc/os-release 里属于 rpm 系的 ID；认不出来的一律按 deb 处理，猜错等于让用户
+# 拿 rpm 命令去装 deb。
+RPM_OS_IDS = frozenset(
+    {
+        "fedora",
+        "rhel",
+        "centos",
+        "rocky",
+        "almalinux",
+        "ol",
+        "oracle",
+        "amzn",
+        "opensuse",
+        "opensuse-leap",
+        "opensuse-tumbleweed",
+        "suse",
+        "sles",
+        "mageia",
+    }
+)
+
 # 各架构在资产名里可能出现的样子。发布页上同一渠道按架构分文件，推荐错架构
 # 等于让用户下载一个装不上的包，所以这里既要认得出自己的，也要认得出别人的。
 # 同一条发布线上并存多种形态，光靠正向 token 会串台：Linux 便携版会挑到 Windows 的
@@ -221,12 +248,41 @@ def asset_tokens(channel: str | None = None, machine: str | None = None) -> tupl
     return tuple(token for token in tokens if token)
 
 
+def _is_system_path(head: str) -> bool:
+    """``head`` 是不是系统包管理器安装的位置（``/usr/libexec``、``/usr/lib`` 等）。"""
+    stripped = head.rstrip(os.sep)
+    return any(stripped == prefix or stripped.startswith(prefix + os.sep) for prefix in SYSTEM_PREFIXES)
+
+
+def _os_release_ids() -> set[str]:
+    """``/etc/os-release`` 里的 ``ID`` 与 ``ID_LIKE``，小写；读不到就返回空集。"""
+    ids: set[str] = set()
+    try:
+        with open("/etc/os-release", encoding="utf-8", errors="replace") as stream:
+            for line in stream:
+                key, _, value = line.partition("=")
+                if key.strip() in ("ID", "ID_LIKE"):
+                    ids.update(part.strip().strip('"').lower() for part in value.split())
+    except OSError:
+        return set()
+    return {item for item in ids if item}
+
+
+def _package_family() -> str:
+    """系统包属于 rpm 还是 deb —— 问发行版标识，认不出来才退回文件标记。"""
+    if _os_release_ids() & RPM_OS_IDS:
+        return "rpm"
+    if os.path.exists("/etc/redhat-release"):
+        return "rpm"
+    return "deb"
+
+
 def detect_channel() -> str:
     """本次进程属于哪种分发形态，决定优先推荐哪一类产物。
 
     判据取自运行时的既有事实而不是猜：冻结后缀（Windows exe -> ``.exe``）、
-    Flatpak 的 ``/.flatpak-info`` 标记文件、AppImage 的 ``APPIMAGE`` 环境变量，
-    最后按可执行路径猜系统包管理器装的那种。
+    Flatpak 的 ``/.flatpak-info`` 标记文件、AppImage 的 ``APPIMAGE`` 环境变量、
+    便携包的 ``bin/rdpflow`` 启动器，最后按可执行路径判系统包。
     """
     from . import runtime
 
@@ -243,9 +299,12 @@ def detect_channel() -> str:
     if head.startswith(home):
         # 源码树，或 pip --user 装进 ~/.local/…/site-packages 的包；都该走 wheel。
         return "source"
-    if head.startswith(("/usr/lib/python", "/usr/lib64/python")) or "/site-packages" in head:
-        # 系统 site-packages（RPM / deb 装的），按发行版猜包管理器。
-        return "rpm" if os.path.exists("/etc/redhat-release") else "deb"
+    if os.path.exists(os.path.join(os.path.dirname(head), "bin", "rdpflow")):
+        # 解开的便携包（``<root>/lib/rdpflow`` + ``<root>/bin/rdpflow``）。放在 /opt、
+        # /usr/local 也一样认得出 —— 只看路径前缀，这些位置会被误判成系统包。
+        return "portable"
+    if _is_system_path(head) or "/site-packages" in head or "/dist-packages" in head:
+        return _package_family()
     return "source"
 
 

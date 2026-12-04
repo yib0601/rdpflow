@@ -11,6 +11,7 @@ import subprocess
 import tarfile
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 from unittest.mock import patch
 
@@ -165,22 +166,25 @@ class ExecuteTests(unittest.TestCase):
             stdout="",
             stderr="ERROR: No matching distribution found for rdpflow",
         )
-        with patch("rdpflow.selfupdate.subprocess.run", return_value=failed):
-            with self.assertRaises(selfupdate.InstallError) as caught:
-                selfupdate.execute(
-                    selfupdate.make_plan(self.asset, "source", Path("/tmp/pkg.whl"))
-                )
+        # pip 是否存在与被测逻辑无关，这里钉住「走 pip 且 pip 报错」这条路径。
+        with patch.object(selfupdate, "pip_available", return_value=True):
+            with patch("rdpflow.selfupdate.subprocess.run", return_value=failed):
+                with self.assertRaises(selfupdate.InstallError) as caught:
+                    selfupdate.execute(
+                        selfupdate.make_plan(self.asset, "source", Path("/tmp/pkg.whl"))
+                    )
         self.assertIn("exited with status 1", caught.exception.detail)
         self.assertIn("No matching distribution found", caught.exception.detail)
 
     def test_run_truncates_long_output(self):
         """超长日志只留末尾，避免把界面文案撑爆。"""
         failed = subprocess.CompletedProcess(args=("x",), returncode=1, stdout="", stderr="E" * 5000)
-        with patch("rdpflow.selfupdate.subprocess.run", return_value=failed):
-            with self.assertRaises(selfupdate.InstallError) as caught:
-                selfupdate.execute(
-                    selfupdate.make_plan(self.asset, "source", Path("/tmp/pkg.whl"))
-                )
+        with patch.object(selfupdate, "pip_available", return_value=True):
+            with patch("rdpflow.selfupdate.subprocess.run", return_value=failed):
+                with self.assertRaises(selfupdate.InstallError) as caught:
+                    selfupdate.execute(
+                        selfupdate.make_plan(self.asset, "source", Path("/tmp/pkg.whl"))
+                    )
         self.assertLessEqual(len(caught.exception.detail), 2100)
         self.assertIn("…" + "E" * 2000, caught.exception.detail)
 
@@ -232,6 +236,115 @@ class ExecuteTests(unittest.TestCase):
             plan = selfupdate.UpdatePlan("portable", self.asset, "portable", archive, target=root)
             with self.assertRaises(selfupdate.InstallError):
                 selfupdate.execute(plan)
+
+
+def make_wheel(directory, files=None, dist="rdpflow", version="0.3.25", extra=()):
+    """造一个够真的 wheel：顶层模块目录 + ``.dist-info``，内容按需追加。
+
+    真 wheel 也就是这个骨架，因此不必为了测「不用 pip 也能装」去拉一个真包。
+    """
+    path = Path(directory) / f"{dist}-{version}-py3-none-any.whl"
+    payload = dict(files or {f"{dist}/__init__.py": f'__version__ = "{version}"\n'})
+    payload[f"{dist}-{version}.dist-info/METADATA"] = f"Metadata-Version: 2.1\nName: {dist}\nVersion: {version}\n"
+    payload.update(dict(extra))
+    with zipfile.ZipFile(path, "w") as archive:
+        for name, body in payload.items():
+            info = zipfile.ZipInfo(name)
+            info.external_attr = 0o644 << 16
+            archive.writestr(info, body)
+    return path
+
+
+class WheelFallbackTests(unittest.TestCase):
+    """没有 pip 也要能把 wheel 装上：纯 Python 的 wheel 就是一个 zip。"""
+
+    def setUp(self):
+        self.asset, _ = make_asset(name="rdpflow-0.3.25-py3-none-any.whl")
+
+    def test_unpacks_module_and_metadata(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            target = Path(scratch) / "site-packages"
+            selfupdate.install_wheel(make_wheel(scratch), target)
+            self.assertEqual(
+                (target / "rdpflow" / "__init__.py").read_text().strip(),
+                '__version__ = "0.3.25"',
+            )
+            self.assertTrue((target / "rdpflow-0.3.25.dist-info" / "METADATA").is_file())
+
+    def test_missing_pip_falls_back_instead_of_failing(self):
+        """用户的真实故障：/usr/bin/python3 没有 pip 模块，更新死在这里。"""
+        with tempfile.TemporaryDirectory() as scratch:
+            wheel = make_wheel(scratch)
+            target = Path(scratch) / "site-packages"
+            plan = selfupdate.make_plan(self.asset, "source", wheel)
+            with patch.object(selfupdate, "pip_available", return_value=False):
+                with patch.object(selfupdate, "wheel_site_dir", return_value=target):
+                    selfupdate.execute(plan)
+            self.assertTrue((target / "rdpflow" / "__init__.py").is_file())
+
+    def test_externally_managed_pip_falls_back(self):
+        """PEP 668 的系统解释器：pip 存在但拒绝写 site-packages。"""
+        failed = subprocess.CompletedProcess(
+            args=("python3", "-m", "pip", "install"),
+            returncode=1,
+            stdout="",
+            stderr="error: externally-managed-environment",
+        )
+        with tempfile.TemporaryDirectory() as scratch:
+            wheel = make_wheel(scratch)
+            target = Path(scratch) / "site-packages"
+            plan = selfupdate.make_plan(self.asset, "source", wheel)
+            with patch.object(selfupdate, "pip_available", return_value=True):
+                with patch.object(selfupdate, "wheel_site_dir", return_value=target):
+                    with patch("rdpflow.selfupdate.subprocess.run", return_value=failed):
+                        selfupdate.execute(plan)
+            self.assertTrue((target / "rdpflow" / "__init__.py").is_file())
+
+    def test_previous_version_files_are_removed(self):
+        """新 wheel 的文件清单就是最终状态，上一版多出来的模块必须消失。"""
+        with tempfile.TemporaryDirectory() as scratch:
+            target = Path(scratch) / "site-packages"
+            (target / "rdpflow").mkdir(parents=True)
+            (target / "rdpflow" / "gone.py").write_text("old")
+            (target / "rdpflow-0.3.24.dist-info").mkdir()
+            selfupdate.install_wheel(make_wheel(scratch), target)
+            self.assertFalse((target / "rdpflow" / "gone.py").exists())
+            self.assertFalse((target / "rdpflow-0.3.24.dist-info").exists())
+            self.assertTrue((target / "rdpflow" / "__init__.py").is_file())
+
+    def test_wheel_data_purelib_lands_in_site_packages(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            wheel = make_wheel(
+                scratch,
+                extra={"rdpflow-0.3.25.data/purelib/rdpflow/extra.py": "x = 1\n"},
+            )
+            target = Path(scratch) / "site-packages"
+            selfupdate.install_wheel(wheel, target)
+            self.assertTrue((target / "rdpflow" / "extra.py").is_file())
+            self.assertFalse((target / "rdpflow-0.3.25.data").exists())
+
+    def test_untrusted_wheel_member_is_refused(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            wheel = make_wheel(scratch, extra={"../escape.py": "x = 1\n"})
+            with self.assertRaises(selfupdate.InstallError):
+                selfupdate.install_wheel(wheel, Path(scratch) / "site-packages")
+
+    def test_wheel_without_dist_info_is_refused(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            wheel = Path(scratch) / "bad.whl"
+            with zipfile.ZipFile(wheel, "w") as archive:
+                archive.writestr("rdpflow/__init__.py", "")
+            with self.assertRaises(selfupdate.InstallError):
+                selfupdate.install_wheel(wheel, Path(scratch) / "site-packages")
+
+    def test_unwritable_system_site_falls_back_to_user_site(self):
+        """系统 site-packages 不可写时退到用户目录，同样在 sys.path 上。"""
+        with tempfile.TemporaryDirectory() as scratch:
+            user_site = Path(scratch) / "user-site"
+            with patch.object(selfupdate.sysconfig, "get_path", return_value=str(Path(scratch) / "ro")):
+                with patch.object(selfupdate, "_writable", side_effect=[False, True]):
+                    with patch.object(selfupdate.site, "getusersitepackages", return_value=str(user_site)):
+                        self.assertEqual(selfupdate.wheel_site_dir(), user_site)
 
 
 class RestartTests(unittest.TestCase):

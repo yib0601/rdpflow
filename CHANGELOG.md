@@ -3,6 +3,29 @@
 本文件格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.3.26] - 2026-12-04
+
+### Added
+
+- **wheel 的安装不再依赖 pip**：纯 Python 的 wheel 就是一个 zip，解进 site-packages
+  与 `pip install --force-reinstall --no-deps` 结果一致（顶层模块目录 + `.dist-info`）。
+  只在「pip 本身用不了」时降级：`No module named pip`、PEP 668 的
+  `externally-managed-environment`、`pip is not installed`；pip 报的是包本身的问题
+  （依赖解不出、文件损坏）时照原样抛给界面，那才是用户要看的根因。系统
+  site-packages 不可写就退到用户 site-packages —— 它本来在 `sys.path` 上，重启后
+  照样导入新版本，也不必为了写系统目录去提权。安装前按新 wheel 的文件清单删掉上一版
+  留下的模块与 `.dist-info`，并拒绝 `../` 逃逸成员和被裁掉 `.dist-info` 的包。
+
+### Fixed
+
+- **系统包安装的机器点「立即更新」，死在 `No module named pip`**：RPM 把包放进
+  `/usr/libexec/rdpflow`、deb 放进 `/usr/lib/rdpflow`，两者都不在 site-packages 下，
+  旧判据于是把整棵树当成源码树、推荐了 wheel。现在先读 `/etc/os-release` 的 `ID` 与
+  `ID_LIKE` 判断是 rpm 系还是 deb 系（认不出来按 deb，猜错会让用户拿 rpm 命令装 deb），
+  系统路径据此给 `.rpm`/`.deb`。
+- **解压在 `/opt`、`/usr/local` 的便携包被当成系统包**：现在靠 `<root>/bin/rdpflow`
+  启动器认出来，判成 portable，不再按路径前缀误判。
+
 ## [0.3.25] - 2026-12-04
 
 ### Fixed

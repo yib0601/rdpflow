@@ -266,6 +266,39 @@ class ChannelTests(unittest.TestCase):
                 with patch.object(update, "__file__", fake):
                     self.assertEqual(update.detect_channel(), "source")
 
+    def test_system_package_in_libexec_is_rpm(self):
+        """RPM 把包放在 /usr/libexec/rdpflow：不在 home、也不在 site-packages 下，
+        按老判据会退成 source，于是给用户推荐 wheel（Debian 的最小 python3 没有 pip）。"""
+        with patch.dict(update.os.environ, {"APPIMAGE": ""}, clear=False):
+            with patch.object(update, "__file__", "/usr/libexec/rdpflow/update.py"):
+                with patch.object(update, "_os_release_ids", return_value={"fedora"}):
+                    with patch.object(update.os.path, "exists", return_value=False):
+                        self.assertEqual(update.detect_channel(), "rpm")
+
+    def test_system_package_in_usr_lib_is_deb(self):
+        with patch.dict(update.os.environ, {"APPIMAGE": ""}, clear=False):
+            with patch.object(update, "__file__", "/usr/lib/rdpflow/update.py"):
+                with patch.object(update, "_os_release_ids", return_value={"ubuntu", "debian"}):
+                    with patch.object(update.os.path, "exists", return_value=False):
+                        self.assertEqual(update.detect_channel(), "deb")
+
+    def test_unpacked_bundle_in_opt_is_portable(self):
+        """便携包 <root>/lib/rdpflow + <root>/bin/rdpflow 解在 /opt 也得认成 portable。"""
+        def exists(path):
+            return str(path) == "/opt/rdpflow/bin/rdpflow"
+
+        with patch.dict(update.os.environ, {"APPIMAGE": ""}, clear=False):
+            with patch.object(update, "__file__", "/opt/rdpflow/lib/rdpflow/update.py"):
+                with patch.object(update.os.path, "exists", side_effect=exists):
+                    self.assertEqual(update.detect_channel(), "portable")
+
+    def test_package_family_reads_os_release(self):
+        with patch.object(update, "_os_release_ids", return_value={"opensuse-tumbleweed"}):
+            self.assertEqual(update._package_family(), "rpm")
+        with patch.object(update, "_os_release_ids", return_value={"debian"}):
+            with patch.object(update.os.path, "exists", return_value=False):
+                self.assertEqual(update._package_family(), "deb")
+
     def test_query_url_differs_for_source_runs(self):
         self.assertTrue(update.api_url("source").endswith("?per_page=5"))
         self.assertTrue(update.api_url("rpm").endswith("/latest"))

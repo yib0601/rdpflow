@@ -11,14 +11,18 @@
 
 from __future__ import annotations
 
+import importlib.util
 import os
 import shutil
+import site
 import subprocess
 import sys
+import sysconfig
 import tarfile
 import tempfile
 import urllib.error
 import urllib.request
+import zipfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
@@ -28,6 +32,15 @@ from .update import Asset, detect_channel
 
 CHUNK_SIZE = 64 * 1024
 DOWNLOAD_TIMEOUT = 30.0
+
+# pip 不是装 wheel 的前提条件。下面这些报错都只说明这个解释器用不了 pip，换条路
+# 就能装成，不该让更新停在原地：Debian/openSUSE 的最小 python3 不带 pip
+# （`No module named pip`），系统解释器被 PEP 668 标记时 pip 又会拒绝写 site-packages。
+PIP_UNUSABLE_MARKERS = (
+    "no module named pip",
+    "externally-managed-environment",
+    "pip is not installed",
+)
 
 Progress = Callable[[int, int], None]
 Runner = Callable[[tuple[str, ...]], object]
@@ -111,6 +124,133 @@ def _privileged(*command: str) -> tuple[str, ...]:
     return ("sudo", "-n", *command)
 
 
+def pip_available() -> bool:
+    """当前解释器里有没有 pip 模块。
+
+    命令行那一层跑的是 ``sys.executable -m pip``，问的必须是同一个解释器 ——
+    `/home/x/.local/bin/pip` 存在也好、别的 python 有 pip 也好，都不代表这个能跑。
+    """
+    return importlib.util.find_spec("pip") is not None
+
+
+def pip_unusable(detail: str) -> bool:
+    """pip 的这条报错是否只说明「没有可用的 pip」，换条路就能装成。"""
+    lowered = (detail or "").lower()
+    return any(marker in lowered for marker in PIP_UNUSABLE_MARKERS)
+
+
+def _writable(path: Path) -> bool:
+    try:
+        path.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        return False
+    return os.access(path, os.W_OK)
+
+
+def wheel_site_dir() -> Path:
+    """wheel 该解到哪：解释器自己的 site-packages 可写就用它，否则用用户目录。
+
+    与 ``pip`` 的选择一致：写不进系统目录时退到用户 site-packages —— 它本来就在
+    ``sys.path`` 上，重启后照样 ``import rdpflow`` 得到新版本，不必改启动方式。
+    往系统目录写要 root，那是「用系统包管理器装」该干的事，不该在这里悄悄提权。
+    """
+    candidates = [Path(sysconfig.get_path("purelib")), Path(site.getusersitepackages())]
+    for candidate in candidates:
+        if _writable(candidate):
+            return candidate
+    raise InstallError(
+        "no writable site-packages: " + ", ".join(str(item) for item in candidates)
+    )
+
+
+def _wheel_layout(wheel: Path) -> tuple[list[str], str, str]:
+    """读 wheel 的目录骨架：顶层导入名、``.dist-info`` 目录名、dist 名。"""
+    try:
+        with zipfile.ZipFile(wheel) as archive:
+            names = archive.namelist()
+    except (OSError, zipfile.BadZipFile) as error:
+        raise InstallError(f"not a readable wheel: {error}") from error
+    tops: list[str] = []
+    dist_info = ""
+    for name in names:
+        parts = Path(name).parts
+        if not parts:
+            continue
+        if name.startswith("/") or ".." in parts:
+            raise InstallError(f"unsafe wheel member: {name}")
+        head = parts[0]
+        if head.endswith(".dist-info"):
+            dist_info = dist_info or head
+        elif head.endswith(".data"):
+            continue
+        elif head not in tops:
+            tops.append(head)
+    if not dist_info:
+        raise InstallError("wheel without .dist-info")
+    dist = dist_info[: -len(".dist-info")].rsplit("-", 1)[0]
+    return tops, dist_info, dist
+
+
+def _clear_previous(target: Path, tops: list[str], dist: str) -> None:
+    """删掉上一版留下的模块与 dist-info。
+
+    wheel 里的文件清单就是最终状态：留下上一版有、这一版没有的文件，等于让新代码
+    ``import`` 到已经删掉的模块，而这个错误要到用户点某个菜单才炸出来。
+    """
+    for name in tops:
+        victim = target / name
+        if victim.is_dir() and not victim.is_symlink():
+            shutil.rmtree(victim, ignore_errors=True)
+        elif victim.exists() or victim.is_symlink():
+            victim.unlink(missing_ok=True)
+    for entry in target.glob("*.dist-info"):
+        stem = entry.name[: -len(".dist-info")].rsplit("-", 1)[0]
+        if stem.replace("-", "_") == dist.replace("-", "_"):
+            shutil.rmtree(entry, ignore_errors=True)
+
+
+def install_wheel(wheel: Path, destination: str | Path | None = None) -> Path:
+    """不经过 pip，把 wheel 当 zip 解进 site-packages，返回落盘目录。
+
+    纯 Python 的 wheel 解出来的结果与 ``pip install --force-reinstall --no-deps``
+    一致：顶层模块目录 + ``.dist-info``。因此这一条不需要任何外部程序，也不需要
+    联网装 pip，是最不容易被环境卡住的安装方式。
+
+    只处理导入需要的部分：顶层模块、``.dist-info``、以及 ``.data/purelib``、
+    ``.data/platlib``（在 wheel 里它们的内容就是相对 site-packages 的）。``.data``
+    的其余子目录不处理 —— 启动靠 ``python -m rdpflow``，不需要 console script，
+    头文件与系统数据目录本应用也不写。
+    """
+    target = Path(destination) if destination is not None else wheel_site_dir()
+    tops, dist_info, dist = _wheel_layout(wheel)
+    target.mkdir(parents=True, exist_ok=True)
+    _clear_previous(target, tops, dist)
+    try:
+        with zipfile.ZipFile(wheel) as archive:
+            for member in archive.infolist():
+                parts = Path(member.filename).parts
+                if not parts:
+                    continue
+                if parts[0].endswith(".data"):
+                    if len(parts) < 3 or parts[1] not in ("purelib", "platlib"):
+                        continue
+                    parts = parts[2:]
+                destination_path = target.joinpath(*parts)
+                if member.is_dir():
+                    destination_path.mkdir(parents=True, exist_ok=True)
+                    continue
+                destination_path.parent.mkdir(parents=True, exist_ok=True)
+                destination_path.write_bytes(archive.read(member))
+                mode = (member.external_attr >> 16) & 0o777
+                if mode:
+                    destination_path.chmod(mode)
+    except (OSError, zipfile.BadZipFile) as error:
+        raise InstallError(f"unpacking wheel failed: {error}") from error
+    if not (target / dist_info).is_dir():
+        raise InstallError(f"incomplete wheel: missing {dist_info}")
+    return target
+
+
 @dataclass(frozen=True)
 class UpdatePlan:
     """一次更新的执行方案。``kind`` 决定 ``execute`` 怎么落地。"""
@@ -179,6 +319,7 @@ def make_plan(
         command = _privileged("rpm", "-Uvh", "--replacepkgs", str(downloaded))
         return UpdatePlan(channel, asset, "package", downloaded, commands=(command,))
     # source / wheel：强制重装 wheel，不动依赖，免得把系统里其它包一起升级。
+    # 这条命令只是首选途径：解释器里没有 pip 时 ``execute`` 会改成直接解 wheel。
     command = (
         sys.executable,
         "-m",
@@ -219,6 +360,29 @@ def _apply_portable(plan: UpdatePlan) -> None:
         shutil.copytree(candidates[0], destination)
 
 
+def _install_wheel(plan: UpdatePlan, runner: Runner | None = None) -> None:
+    """装 wheel：pip 能跑就用 pip，跑不了就直接解压 —— 结果等价，不依赖外部工具。
+
+    降级只发生在「pip 本身不可用」这一种情况：pip 报的是包的问题（依赖、文件损坏）
+    时照原样抛给界面，那才是用户需要看到的根因。
+    """
+    command = plan.commands[0] if plan.commands else ()
+    if runner is not None:
+        # 注入了 runner 就是「只算命令、不真装」，测试与界面预览都走这条路。
+        if not command:
+            raise InstallError("wheel install command missing")
+        runner(command)
+        return
+    if command and pip_available():
+        try:
+            _run(command)
+            return
+        except InstallError as error:
+            if not pip_unusable(error.detail):
+                raise
+    install_wheel(plan.downloaded)
+
+
 def execute(plan: UpdatePlan, runner: Runner | None = None) -> None:
     """执行安装。``runner(command)`` 可注入以在测试里替代 ``subprocess.run``。"""
     if plan.kind == "appimage":
@@ -234,6 +398,9 @@ def execute(plan: UpdatePlan, runner: Runner | None = None) -> None:
         return
     if plan.kind == "portable":
         _apply_portable(plan)
+        return
+    if plan.kind == "wheel":
+        _install_wheel(plan, runner)
         return
 
     run = runner or _run
