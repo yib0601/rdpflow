@@ -116,9 +116,10 @@ stock bar 的 26px 高度调的；本补丁的 bar 是 72px（2x DPI 下 144px�
 
 判据（两台机器都该一致）：
 ```bash
-rpm -q rdpflow rdpflow-freerdp-floatbar          # 主包 ≥ 0.3.21，客户端 ≥ 3.33.1-5
+rpm -q rdpflow rdpflow-freerdp-floatbar          # 主包 ≥ 0.3.21，客户端 ≥ 3.33.1-6
 strings -a /opt/freerdp-floatbar/bin/xfreerdp | grep rdpflow-floatbar-stamp
 # rdpflow-floatbar-stamp:5
+ldd /opt/freerdp-floatbar/lib64/libfreerdp-client3.so.3 | grep libpulse   # 3.33.1-6 起有
 sha256sum /opt/freerdp-floatbar/bin/xfreerdp     # 与本地验证过的一致
 ```
 客户端日志里同一行带尺寸，可直接判断 dpi 有没有生效：
@@ -132,6 +133,16 @@ without libcairo support!` 然后 1 秒内黑屏退出、退出码 145。编译�
 `-DWITH_CAIRO=ON -DWITH_SWSCALE=OFF`（swscale 需要 ffmpeg-devel，与系统精简版
 libswscale-free 冲突；cairo 足以承担缩放）。
 
+## 声音后端必须显式开 WITH_PULSE
+`WITH_PULSE` 的默认值是 `${PulseAudio_FOUND}`：构建机上没装 `pulseaudio-libs-devel`
+时 cmake 只打印一行 `pulse not found`，然后**静默**编出一个没有 pulse 后端的客户端，
+`WITH_OSS=ON` 顶上。结果在 PipeWire/PulseAudio 的机器上 rdpsnd 只剩 fake
+（日志：`[static] Loaded fake backend for rdpsnd` + `OSS device /dev/dsp not available`），
+audin 也挂在同一个不存在的 `/dev/dsp` 上 —— 远程声音被丢弃、Windows 那头永远看不到
+麦克风，而 `/audio-mode:redirect` 与 `/microphone` 下发什么都没用。`ldd` 全绿也发现不了，
+只能看 `ldd …/libfreerdp-client3.so.3 | grep libpulse` 或日志里的后端名。
+编译参数带 `-DWITH_PULSE=ON`，并在构建机装 `pulseaudio-libs-devel`（3.33.1-6 起）。
+
 ## 仅全屏显示
 rdpflow/freerdp.py 下发 `show:fullscreen`（不是 `show:always`）：窗口模式下不创建
 floatbar，只有全屏会话才显示连接栏。已实测：非全屏会话 X 树里无 bar 窗口。
@@ -140,7 +151,8 @@ floatbar，只有全屏会话才显示连接栏。已实测：非全屏会话 X 
 ```bash
 sudo dnf install -y libX11-devel libXext-devel libXrandr-devel libXinerama-devel \
   libXcursor-devel libXi-devel libXdamage-devel libXfixes-devel libxkbfile-devel \
-  openssl-devel zlib-devel krb5-devel libicu-devel fuse3-devel libusbx-devel cairo-devel
+  openssl-devel zlib-devel krb5-devel libicu-devel fuse3-devel libusbx-devel cairo-devel \
+  pulseaudio-libs-devel
 # 源码：/tmp/FreeRDP-3.33.1（从 3.33.1 tag 解压，解压后根目录就是补丁的 -p1 基准）
 cd /tmp/FreeRDP-3.33.1
 patch -p1 < /home/yibin/Code/rdpflow/dev-tools/freerdp-floatbar/floatbar.patch
@@ -151,7 +163,7 @@ cmake -S /tmp/FreeRDP-3.33.1 -B /tmp/FreeRDP-3.33.1/build-rdpflow -G Ninja \
   -DBUILD_TESTING=OFF -DWITH_CUPS=OFF -DWITH_PCSC=OFF -DWITH_JPEG=OFF \
   -DWITH_WAYLAND=OFF -DWITH_GTK=OFF -DWITH_DSP_FFMPEG=OFF \
   -DWITH_VIDEO_FFMPEG=OFF -DWITH_FFMPEG=OFF -DWITH_OPENH264=OFF \
-  -DWITH_AOM=OFF -DWITH_SWSCALE=OFF -DWITH_CAIRO=ON
+  -DWITH_AOM=OFF -DWITH_SWSCALE=OFF -DWITH_CAIRO=ON -DWITH_PULSE=ON -DWITH_OSS=ON
 ninja -C /tmp/FreeRDP-3.33.1/build-rdpflow -j$(nproc)
 sudo cmake --install /tmp/FreeRDP-3.33.1/build-rdpflow
 ```

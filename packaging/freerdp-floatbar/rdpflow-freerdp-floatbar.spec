@@ -1,6 +1,6 @@
 Name:           rdpflow-freerdp-floatbar
 Version:        3.33.1
-Release:        5%{?dist}
+Release:        6%{?dist}
 Summary:        Custom FreeRDP X11 client with light flat oversized floatbar for RDPFlow
 License:        Apache-2.0
 URL:            https://github.com/FreeRDP/FreeRDP
@@ -43,6 +43,15 @@ strings -a %{buildroot}/opt/freerdp-floatbar/bin/xfreerdp | grep -q 'rdpflow-flo
 /opt/freerdp-floatbar/lib64/libwinpr3.so.3.33.1
 
 %changelog
+* Thu Dec 04 2026 RDPFlow contributors <yib0601@qq.com> - 3.33.1-6
+- Build the client with the PulseAudio backend (WITH_PULSE=ON). The previous
+  build was configured on a host without pulseaudio-libs-devel, so cmake silently
+  dropped the backend: at runtime rdpsnd fell back to the fake sink ("Loaded fake
+  backend for rdpsnd") and audin loaded oss against a /dev/dsp that does not exist
+  on a PipeWire/PulseAudio system. Remote audio was discarded and the remote
+  Windows never saw a microphone, no matter what /audio-mode or /microphone said.
+- Bump the client floor to 3.33.1-6 in rdpflow.spec and the dev meta package, so
+  an upgrade actually pulls this build instead of a client without audio.
 * Thu Dec 04 2026 RDPFlow contributors <yib0601@qq.com> - 3.33.1-5
 - Stop the connection bar from shivering half hidden. Upstream's show/hide
   animation moves the window one pixel per event loop iteration and only reveals
