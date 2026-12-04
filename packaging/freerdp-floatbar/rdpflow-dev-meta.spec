@@ -1,6 +1,6 @@
 Name:           rdpflow-dev
-Version:        %{!?version:0.3.22}%{?version}
-Release:        2%{?dist}
+Version:        %{!?version:0.3.23}%{?version}
+Release:        1%{?dist}
 Summary:        RDPFlow dev meta-package (light flat adaptive floatbar)
 License:        GPL-3.0-or-later
 BuildArch:      noarch
@@ -21,6 +21,9 @@ Installing this package with dnf pulls in every runtime dependency automatically
 %files
 
 %changelog
+* Thu Dec 04 2026 RDPFlow contributors <yib0601@qq.com> - 0.3.23-1
+- Track rdpflow 0.3.23 and rdpflow-freerdp-floatbar 3.33.1-5 (connection bar no
+  longer shivers half hidden).
 * Thu Dec 04 2026 RDPFlow contributors <yib0601@qq.com> - 0.3.22-2
 - Require rdpflow-freerdp-floatbar >= 3.33.1-5 (connection bar no longer shivers
   half hidden on a tall bar).

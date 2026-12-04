@@ -3,6 +3,28 @@
 本文件格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.3.23] - 2026-12-04
+
+从 0.3.20 直升的机器这一版一次拿全：0.3.21（`Recommends` 加版本下限、客户端
+`%check` 断言 build stamp）、0.3.22（`--self-check` 报出 `floatbar_stamp`）与下面的
+连接栏修复。
+
+### Fixed
+
+- **全屏会话里连接栏一直闪、位置抖，鼠标一动就半隐半现、标题被切**：
+  `xf_floatbar_hide_and_show()` 沿用上游的 10px 顶部触发区，而那个值是按 stock 26px
+  的条调的；本补丁的条是 72px（2x DPI 下 144px），鼠标还停在条上就已经被判成"离开"，
+  每来一次鼠标移动 `y` 就减 1，几十步后停在半隐状态，鼠标落回顶部 10px 内又反向爬回
+  —— 来回穿越阈值就是"闪"，而每个 ±1px 都是 `XMoveWindow` 加一次全量重绘。现在直接
+  移到目标位置（mstsc 行为），触发区按条高算并带滞回（`show_zone = height + 6`、
+  `hide_zone = height + 28`），鼠标真在条上或正在拖动/缩放时保持不动，
+  `last_motion_y_root` 播种成窗口高度让 `default:hidden` 仍然初始隐藏。
+- **每重绘一次泄漏一个 X shape pixmap**：`xf_floatbar_event_expose()` 每次重绘都新建
+  shape pixmap 且从不释放，滑几十次就是几十 KB 的 X 资源；现在暴露完即释放。
+- **定制客户端的构建标记升到 5**：`rdpflow-freerdp-floatbar` 的 `%check` 断言
+  `rdpflow-floatbar-stamp:5`，主包与 `rdpflow-dev` 都要求 `>= 3.33.1-5`，避免升了主包
+  却留着仍在抖动的旧客户端。
+
 ## [0.3.22] - 2026-12-04
 
 ### Added

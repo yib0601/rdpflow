@@ -53,6 +53,11 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="0.3.23" date="2026-12-04">
+      <description>
+        <p>Stop the connection bar from shivering half hidden: jump straight to the target position instead of one pixel per event, key the show/hide trigger off the bar height with a hysteresis band, and release the shape pixmap that every repaint leaked.</p>
+      </description>
+    </release>
     <release version="0.3.22" date="2026-12-04">
       <description>
         <p>Report the custom client build stamp in --self-check, so a client without the 200%-DPI fix is visible in diagnostics instead of looking identical to the fixed one.</p>
