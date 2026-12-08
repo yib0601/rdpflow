@@ -6,7 +6,7 @@
 Name:           rdpflow
 # 版本号可被 build-rpm.sh 的 --define "version <v>" 覆盖；未传时用这里的默认值。
 # 写死会导致「源码已经 0.3.20、打出来的包还是 0.3.17」，装完行为与源码不符。
-Version:        %{!?version:0.3.27}%{?version}
+Version:        %{!?version:0.3.28}%{?version}
 # 构建号由 build-rpm.sh 通过 --define build_release=<n> 传入（RELEASE 环境变量），
 # 未传时回到 1。用自定义宏名而不是 rpm 内建的 release 宏：后者被 --define 时
 # 直接报「宏中存在空内容」，构建中断。
@@ -34,7 +34,7 @@ Requires:       libsecret
 # 定制客户端由 rdpflow-dev 元包拉入；裸装 rdpflow 时仅作建议提示。
 # 下限必须是带 2x DPI 修复的构建：不带下限时 dnf 认为已有的旧客户端已满足建议，
 # 只升 rdpflow 不升客户端，200% 缩放下还是一连就段错误。
-Recommends:     rdpflow-freerdp-floatbar >= 3.33.1-8
+Recommends:     rdpflow-freerdp-floatbar >= 3.33.1-12
 Requires:       hicolor-icon-theme
 # PyGObject 在 import Gtk 时要 cairo-1.0.typelib，gtk4 并不把它当硬依赖拉进来
 # （实测 fedora:44 上装完 gtk4 + python3-gobject 仍报
@@ -131,6 +131,26 @@ fi
 %{_metainfodir}/io.github.rdpflow.RDPFlow.metainfo.xml
 
 %changelog
+* Mon Dec 08 2026 RDPFlow contributors <yib0601@qq.com> - 0.3.28-1
+- Make the connection bar usable on a real desktop: the bar was created while the session
+  window was still at its pre-fullscreen size, so it cached that width and origin and
+  never followed the window; core MotionNotify then translated the pointer with the stale
+  origin and overwrote the correct XI2 value, so the top edge never matched. Origin and
+  metrics are recomputed on fullscreen switches, on the session's ConfigureNotify and
+  every 250 ms (which also samples the real pointer with XQueryPointer). Requires
+  rdpflow-freerdp-floatbar >= 3.33.1-10.
+- Stop remote repaints from punching through the bar: the session window's XRender
+  picture used IncludeInferiors, so every scaled blit of the parent drew over the floatbar
+  child. The window picture now uses ClipByChildren; the offscreen primary keeps
+  IncludeInferiors. Requires rdpflow-freerdp-floatbar >= 3.33.1-12.
+- Shrink the bar to 800x30 logical pixels (1600x60 at 2x), size the buttons as height-4
+  and map the cropped XBM ink bounding box onto 70% of the button; slide in 180 ms at one
+  frame per 16 ms and cache the trapezoid shape mask per size.
+- Do not mistake a system install for an unpacked portable bundle: /usr/libexec/rdpflow
+  has /usr as its parent, where the system /usr/bin/rdpflow already lives, so "parent has
+  bin/rdpflow" classified rpm installs as portable and "Update now" would write a tarball
+  into /usr/lib/rdpflow. A portable root now has to be <root>/lib with <root> outside the
+  system prefixes, and _apply_portable refuses system paths outright.
 * Mon Dec 08 2026 RDPFlow contributors <yib0601@qq.com> - 0.3.27-1
 - Bring back a connection bar that hides: it now starts hidden, slides out when the
   pointer touches the top edge, slides away 420 ms after the pointer leaves, and has a

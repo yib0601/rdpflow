@@ -224,6 +224,18 @@ class ExecuteTests(unittest.TestCase):
             self.assertEqual((root / "lib" / "rdpflow" / "new.txt").read_text(), "new")
             self.assertFalse((root / "lib" / "rdpflow" / "old.txt").exists())
 
+    def test_portable_refuses_system_install_target(self):
+        """误判成便携包时也不能动系统目录：宁可直接拒绝，也不要 EACCES 或绕过包管理器。"""
+        for target in ("/usr/lib/rdpflow", "/usr", "/"):
+            with self.subTest(target=target):
+                plan = selfupdate.UpdatePlan(
+                    "portable", self.asset, "portable", Path("/nonexistent.tar.gz"),
+                    target=Path(target),
+                )
+                with self.assertRaises(selfupdate.InstallError) as caught:
+                    selfupdate.execute(plan)
+                self.assertIn("system-managed", caught.exception.detail)
+
     def test_portable_rejects_unsafe_archive(self):
         with tempfile.TemporaryDirectory() as scratch:
             root = Path(scratch) / "bundle"

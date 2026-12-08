@@ -3,6 +3,38 @@
 本文件格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.3.28] - 2026-12-08
+
+### Changed
+
+- **连接栏收小，按钮与图标跟着条一起放大**：条宽上限 1000 → 800 逻辑像素，高度取
+  宽度的 3.8%、夹在 30..36 逻辑像素（1920 宽 1x 会话 → 800×30，2x 的 3072 宽会话 →
+  1600×60）；按钮由「条高-7」改成「条高-4」，图标占按钮 70%。xbm 里的图形只占 24×24
+  位图的中间约 9×9，之前整张缩放所以怎么调都显得小，现在先裁出图形包围盒再映射到
+  图标区。显隐滑动 150ms → 180ms、每 16ms 一帧并显式 flush，shape 掩码按尺寸缓存。
+  需要 `rdpflow-freerdp-floatbar >= 3.33.1-12`。
+
+### Fixed
+
+- **真实桌面上连接栏仍然不出来**：条是在会话窗口还停在建连初期尺寸（实测 1024×768、
+  窗口 y=646）时创建的，宽度和窗口原点被一起固化；窗口随后拉成 3072×1920 全屏，条
+  却仍是 640 宽，core MotionNotify 又用陈旧原点把 root y=675 算成 1321、覆盖掉 XI2
+  算对的 29，顶部判定永远不成立。现在全屏切换、会话窗口 ConfigureNotify、250ms 轮询
+  三处都重排原点与尺寸，并且每 250ms 用 XQueryPointer 取真实指针位置兜底 —— 全屏抓
+  指针后 core/XI2 motion 与 ConfigureNotify 都可能不到。需要
+  `rdpflow-freerdp-floatbar >= 3.33.1-10`。
+- **连接栏被远端重绘「咬掉一块」**：会话窗口的 XRender picture 用了
+  `IncludeInferiors`，缩放后的每帧合成会连子窗口一起覆盖，而连接栏正是它的子窗口；
+  远端在条下面重绘什么（GNOME 顶部时钟、提示气泡）就会把条那块抹掉。窗口 picture
+  改用 `ClipByChildren`，离屏 primary 保持不变。需要
+  `rdpflow-freerdp-floatbar >= 3.33.1-12`。
+- **系统包被误判成便携包，更新时往 `/usr` 里写**：rpm 的 `/usr/libexec/rdpflow`
+  上一级是 `/usr`，那里本来就有系统装的 `/usr/bin/rdpflow`，只看「父目录里有
+  bin/rdpflow」于是把系统包认成解开的便携包，点「立即更新」会拿 tar.gz 覆盖
+  `/usr/lib/rdpflow` —— 非 root 报一个看不出所以然的 EACCES，root 则绕过包管理器改
+  系统文件。现在只认 `<root>/lib/rdpflow` 且 `<root>` 不是 `/`、`/usr` 或系统前缀，
+  `_apply_portable` 也拒绝覆盖系统路径。
+
 ## [0.3.27] - 2026-12-08
 
 ### Fixed

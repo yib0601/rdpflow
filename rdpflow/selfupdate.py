@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import Callable
 
 from . import netproxy, runtime
-from .update import Asset, detect_channel
+from .update import Asset, detect_channel, is_system_path
 
 CHUNK_SIZE = 64 * 1024
 DOWNLOAD_TIMEOUT = 30.0
@@ -350,6 +350,11 @@ def _apply_portable(plan: UpdatePlan) -> None:
     """
     if plan.target is None:
         raise InstallError("portable target missing")
+    # 便携包只该覆盖解开的 <root>/lib/rdpflow。target 落在 /usr 这类系统前缀下，
+    # 说明渠道判错了（或有人手工拼了方案）：把它交给 rmtree + copytree，非 root 会
+    # 报一个看不出所以然的 EACCES，root 则会绕过包管理器覆盖系统文件。
+    if is_system_path(str(plan.target)):
+        raise InstallError(f"refusing to overwrite system-managed install at {plan.target}")
     with tempfile.TemporaryDirectory() as scratch:
         _safe_extract(plan.downloaded, Path(scratch))
         candidates = sorted(Path(scratch).rglob("lib/rdpflow"))

@@ -282,6 +282,29 @@ class ChannelTests(unittest.TestCase):
                     with patch.object(update.os.path, "exists", return_value=False):
                         self.assertEqual(update.detect_channel(), "deb")
 
+    def test_rpm_install_with_system_launcher_is_not_portable(self):
+        """RPM 的 /usr/libexec/rdpflow 上一级是 /usr，而 /usr/bin/rdpflow 正是它
+        自己的启动器；据此判成便携包会拿 tar.gz 去覆盖 /usr/lib/rdpflow。"""
+        def exists(path):
+            return str(path) == "/usr/bin/rdpflow"
+
+        with patch.dict(update.os.environ, {"APPIMAGE": ""}, clear=False):
+            with patch.object(update, "__file__", "/usr/libexec/rdpflow/update.py"):
+                with patch.object(update, "_os_release_ids", return_value={"fedora"}):
+                    with patch.object(update.os.path, "exists", side_effect=exists):
+                        self.assertEqual(update.detect_channel(), "rpm")
+
+    def test_deb_install_with_system_launcher_is_not_portable(self):
+        """deb 的 /usr/lib/rdpflow 上一级恰好是 /usr/lib：root 是 /usr，不能算便携包。"""
+        def exists(path):
+            return str(path) == "/usr/bin/rdpflow"
+
+        with patch.dict(update.os.environ, {"APPIMAGE": ""}, clear=False):
+            with patch.object(update, "__file__", "/usr/lib/rdpflow/update.py"):
+                with patch.object(update, "_os_release_ids", return_value={"ubuntu"}):
+                    with patch.object(update.os.path, "exists", side_effect=exists):
+                        self.assertEqual(update.detect_channel(), "deb")
+
     def test_unpacked_bundle_in_opt_is_portable(self):
         """便携包 <root>/lib/rdpflow + <root>/bin/rdpflow 解在 /opt 也得认成 portable。"""
         def exists(path):

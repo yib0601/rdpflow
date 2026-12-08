@@ -1,6 +1,6 @@
 Name:           rdpflow-freerdp-floatbar
 Version:        3.33.1
-Release:        8%{?dist}
+Release:        12%{?dist}
 Summary:        Custom FreeRDP X11 client with light flat oversized floatbar for RDPFlow
 License:        Apache-2.0
 URL:            https://github.com/FreeRDP/FreeRDP
@@ -9,8 +9,8 @@ BuildArch:      x86_64
 %description
 Custom-built xfreerdp 3.33.1 with patched X11 floatbar:
 - light flat colors (#F5F7FA bg, #202530 text)
-- adaptive width: clamp(session_width - 2*120, 320, 1000) logical px
-- adaptive height: 3.5% of bar width, clamped to 30..40 logical px
+- adaptive width: clamp(session_width - 2*120, 320, 800) logical px
+- adaptive height: 3.8% of bar width, clamped to 30..36 logical px
 - all metrics and the title font scale with Xft.dpi (dpi_scale = dpi/96)
 - hidden by default: slides in when the pointer touches the top edge, slides
   away 0.4 s after it leaves, pin button keeps it on screen
@@ -30,8 +30,8 @@ done
 # 这个包的 %%install 直接从已装好的 /opt 取件：只要 /opt 里还是上次没重编的
 # 二进制，打出来的包就会顶着新构建号发旧代码（公司机 3.33.1-2 就是这么漏的）。
 # 补丁在 create_floatbar() 里打了一行 stamp，装箱前先确认它真的在。
-strings -a %{buildroot}/opt/freerdp-floatbar/bin/xfreerdp | grep -q 'rdpflow-floatbar-stamp:8' || {
-  echo 'ERROR: /opt/freerdp-floatbar/bin/xfreerdp 不含 floatbar stamp 8，先在源码树里重编再打包' >&2
+strings -a %{buildroot}/opt/freerdp-floatbar/bin/xfreerdp | grep -q 'rdpflow-floatbar-stamp:12' || {
+  echo 'ERROR: /opt/freerdp-floatbar/bin/xfreerdp 不含 floatbar stamp 12，先在源码树里重编再打包' >&2
   exit 1
 }
 
@@ -45,6 +45,45 @@ strings -a %{buildroot}/opt/freerdp-floatbar/bin/xfreerdp | grep -q 'rdpflow-flo
 /opt/freerdp-floatbar/lib64/libwinpr3.so.3.33.1
 
 %changelog
+* Mon Dec 08 2026 RDPFlow contributors <yib0601@qq.com> - 3.33.1-12
+- Stop remote updates from punching through the connection bar. The XRender
+  picture used for the session window was created with IncludeInferiors, so every
+  scaled blit drew over the floatbar (a child of that window): whatever the remote
+  desktop repainted in that area -- e.g. a GNOME clock tooltip -- erased that part
+  of the bar. The window picture now uses ClipByChildren; the offscreen primary
+  keeps IncludeInferiors (it has no children).
+
+* Mon Dec 08 2026 RDPFlow contributors <yib0601@qq.com> - 3.33.1-11
+- Make the bar buttons and their glyphs scale with the bar: the button box is
+  now height-4 instead of height-7, and the icon is 70% of it. The bundled xbm
+  glyphs only occupy about 9x9 of their 24x24 bitmap, so scaling the bitmap left
+  a tiny mark; the ink bounding box is cropped first and then mapped onto the
+  icon area, which makes the glyph fill the button at every DPI.
+- 800x30 logical bar at 1x, 1600x60 at 2x on a 1536-wide desktop.
+
+* Mon Dec 08 2026 RDPFlow contributors <yib0601@qq.com> - 3.33.1-10
+- Fix "the bar never comes out on the real desktop" (it worked in Xvfb): the bar
+  is created while the session window is still at its pre-fullscreen size, so it
+  cached an 880 px width and a 646 px window origin. After the window went
+  fullscreen, core MotionNotify translated the pointer with the stale origin
+  (lasty=1321 for root y=675) and overwrote the correct XI2 value, so the top
+  edge never matched. The origin and the metrics are now recomputed on relayout,
+  and the bar is resized (1600x56 at 2x on a 3072 px session) when the window
+  reaches fullscreen.
+- Poll the real pointer position and the session geometry every 250 ms as a
+  fallback: in a grabbed fullscreen session neither MotionNotify nor XI2 motion
+  nor the session's ConfigureNotify can be relied on.
+- Log the relayout at debug level so a future size/origin regression is visible.
+
+* Mon Dec 08 2026 RDPFlow contributors <yib0601@qq.com> - 3.33.1-9
+- Shrink the bar again: 800x28 logical instead of 1000x35, with the height range
+  tightened to 28..34. On a 2x 1728-wide desktop the bar goes from 1488x72 to
+  800x28 logical pixels.
+- Cache the trapezoid shape mask per size; a slide frame no longer rebuilds it
+  (XShapeCombineMask was a server round trip on every expose).
+- Flush the X connection after each animation step so a frame cannot sit in the
+  Xlib buffer until the next unrelated request.
+
 * Mon Dec 08 2026 RDPFlow contributors <yib0601@qq.com> - 3.33.1-8
 - Hidden-by-default connection bar with a real slide animation: the pointer
   touching the top edge reveals it, leaving it hides it after 420 ms, and the

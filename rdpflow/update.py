@@ -44,6 +44,8 @@ SKIP_SUFFIXES = (".sha256", ".sha512", ".asc", ".sig", ".txt")
 # wheel —— Debian/openSUSE 的最小 python3 连 pip 都没有，点「立即更新」会死在
 # `No module named pip`，而用户本来只需要一个 .rpm/.deb。
 SYSTEM_PREFIXES = ("/usr/libexec", "/usr/lib", "/usr/lib64", "/usr/share")
+# 便携包的根目录也不会是系统根本身：deb 的 /usr/lib/rdpflow 往上两级正好落在 /usr。
+SYSTEM_ROOTS = frozenset({"/", "/usr"})
 
 # /etc/os-release 里属于 rpm 系的 ID；认不出来的一律按 deb 处理，猜错等于让用户
 # 拿 rpm 命令去装 deb。
@@ -249,9 +251,14 @@ def asset_tokens(channel: str | None = None, machine: str | None = None) -> tupl
     return tuple(token for token in tokens if token)
 
 
-def _is_system_path(head: str) -> bool:
-    """``head`` 是不是系统包管理器安装的位置（``/usr/libexec``、``/usr/lib`` 等）。"""
-    stripped = head.rstrip(os.sep)
+def is_system_path(head: str) -> bool:
+    """``head`` 是不是系统包管理器安装的位置（``/usr/libexec``、``/usr/lib`` 等）。
+
+    ``/`` 与 ``/usr`` 本身也算：它们不是任何应用的安装目录，便携包不能以它们为根。
+    """
+    stripped = head.rstrip(os.sep) or os.sep
+    if stripped in SYSTEM_ROOTS:
+        return True
     return any(stripped == prefix or stripped.startswith(prefix + os.sep) for prefix in SYSTEM_PREFIXES)
 
 
@@ -300,11 +307,16 @@ def detect_channel() -> str:
     if head.startswith(home):
         # 源码树，或 pip --user 装进 ~/.local/…/site-packages 的包；都该走 wheel。
         return "source"
-    if os.path.exists(os.path.join(os.path.dirname(head), "bin", "rdpflow")):
-        # 解开的便携包（``<root>/lib/rdpflow`` + ``<root>/bin/rdpflow``）。放在 /opt、
-        # /usr/local 也一样认得出 —— 只看路径前缀，这些位置会被误判成系统包。
-        return "portable"
-    if _is_system_path(head) or "/site-packages" in head or "/dist-packages" in head:
+    if os.path.basename(head) == "lib":
+        # 解开的便携包是 ``<root>/lib/rdpflow`` + ``<root>/bin/rdpflow``，所以 head
+        # 必须正是 ``<root>/lib``。同时排除 root 落在系统前缀下的情况：rpm 的
+        # ``/usr/libexec/rdpflow`` 上一级是 ``/usr``，那里本来就有系统装的
+        # ``/usr/bin/rdpflow``；只看父目录有没有 bin/rdpflow 会把系统包认成便携包，
+        # 更新时拿 tar.gz 往 ``/usr/lib/rdpflow`` 写，非 root 直接 EACCES。
+        root = os.path.dirname(head)
+        if not is_system_path(root) and os.path.exists(os.path.join(root, "bin", "rdpflow")):
+            return "portable"
+    if is_system_path(head) or "/site-packages" in head or "/dist-packages" in head:
         return _package_family()
     return "source"
 

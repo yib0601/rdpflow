@@ -6,12 +6,12 @@ XGrabPointer 抓走指针导致按钮点不到）。原生 floatbar 的尺寸/�
 
 ## 改了什么（floatbar.patch，对 FreeRDP 3.33.1 的 client/X11）
 - 去掉固定像素：`FLOATBAR_HEIGHT 26` / `FLOATBAR_BUTTON_WIDTH 24` 改为运行时按会话
-  宽度与 DPI 推算（高度取宽度 3.5%，夹在 30..40 逻辑像素；按钮宽 = 高度 - 7）
+  宽度与 DPI 推算（高度取宽度 3.8%，夹在 30..36 逻辑像素；按钮宽 = 高度 - 4，图标 = 按钮的 70%）
 - **宽度自适应**：`create_floatbar()` 先把会话宽度换算成逻辑像素，再算
   `clamp(logical_width - 2*FLOATBAR_SIDE_MARGIN, FLOATBAR_MIN_WIDTH, FLOATBAR_MAX_WIDTH)`：
   - FLOATBAR_SIDE_MARGIN 120（两侧留白，逻辑像素）
-  - FLOATBAR_MIN_WIDTH 320、FLOATBAR_MAX_WIDTH 1000
-  - 例：1920 宽 1x 会话 → 1000 宽 bar（x=460 居中）；1728 逻辑宽 2x 会话 → 1000 逻辑宽
+  - FLOATBAR_MIN_WIDTH 320、FLOATBAR_MAX_WIDTH 800
+  - 例：1920 宽 1x 会话 → 800 宽 bar（x=560 居中）；1728 逻辑宽 2x 会话 → 800 逻辑宽（1600 物理像素）
   - `floatbar->width` 一改，按钮布局/绘制/热区全部自动跟随
 - 配色：蓝底 RGB:31/6c/a9 → 浅灰白 RGB:F5/F7/FA；字 RGB:20/25/30；边 RGB:D0/D7/DE
 - 按钮：悬停填 RGB:E4/E9/F0，固定态填 RGB:2F/6F/EB（图钉图标转白）
@@ -22,8 +22,8 @@ XGrabPointer 抓走指针导致按钮点不到）。原生 floatbar 的尺寸/�
 所有尺寸（`bar_width`/`height`/按钮/边框/图标/字体/基线）都从 `Xft.dpi` 推算，
 不写死像素。`create_floatbar()` 用 `XGetDefault(display, "Xft", "dpi")` 读资源
 （纯 Xlib，无需链接 Xft），`dpi_scale = dpi / 96`：
-- 96dpi（1x）→ bar 1000×35，字体约 15px
-- 192dpi（2x，高分屏/GNOME 缩放 2）→ 所有尺寸自动翻倍（2000×70 物理像素）
+- 96dpi（1x）→ bar 800×30、按钮 26、图标 18，字体约 13px
+- 192dpi（2x，高分屏/GNOME 缩放 2）→ 所有尺寸自动翻倍（1600×60 物理像素）
 
 此前把尺寸/字号写成固定像素，高分屏上整条显得比系统 UI 小一半。
 
@@ -77,34 +77,58 @@ DISPLAY=:99 LD_PRELOAD=/tmp/dpishim.so xfreerdp ... /f    # 修复前 exit 139�
 
 ## 悬停显隐：坐标、位移与动画
 
-现象：全屏会话里鼠标移到屏幕顶部，连接栏不出不来；偶尔出来也是一跳一顿。
+现象：全屏会话里鼠标移到屏幕顶部，连接栏不出来；偶尔出来也是一跳一顿。
 
-根因有三层，缺一层都不成：
+根因有四层，缺一层都不成：
 
 1. **窗口位置与状态值脱节**。`create_floatbar()` 把窗口建在 `y=0`，而
    `floatbar->y` 按 `default:hidden` 记成 `-height`。之后 `hide_and_show()`
    算出同样的目标值，判定"已经在那儿"，一次 `XMoveWindow` 都不发 —— 条永远停在
    顶部可见位置，任何显隐都无效。
-2. **事件源**。上游只在核心 `MotionNotify` 里喂 `last_motion_y_root`。全屏会话
-   抓指针后这条不一定到；`xf_input.c` 的 `XI_Motion`、`xf_event.c` 的
-   `xf_generic_MotionNotify_()`、`xf_event_MotionNotify()` 三处都喂绝对坐标，
-   任意一条到就够。
-3. **位移方式**。上游每个事件把条挪 1px，每个事件都 `XMoveWindow` + 全量重绘，
-   看上去就是闪 + 抖。现态是 150ms 的 ease-out cubic 滑动，客户端主循环按
-   `xf_floatbar_next_timeout()` 唤醒下一帧（动画中 10ms，等隐藏截止时间则按剩余
-   时间），只有整数像素变化时才 `XMoveWindow`。
+2. **会话窗口的几何在创建时被固化**。xfreerdp 先按远端桌面尺寸建窗（实测
+   1024×768），连接栏在那一刻创建，缓存了当时的窗口原点（y=646）和宽度
+   （算出的条只有 640 宽）；之后窗口才被拉成全屏 3072×1920。后果：
+   - 条不会跟着窗口变宽（640 停在 3072 的会话里）
+   - core `MotionNotify` 给的是窗口坐标，加上陈旧原点，把 root y=675 算成 1321；
+     XI2 路径算出正确的 29，但紧接着被 core 路径覆盖（两条都写
+     `last_motion_y_root`），顶部判定永远不成立
+   现态：`xf_floatbar_relayout()` 重算原点/宽高/字体/按钮位置与大小，全屏切换、
+   会话窗口 ConfigureNotify、以及 250ms 轮询三处都会触发。
+3. **事件源都不保证送达**。全屏抓指针后 core `MotionNotify`、XI2 `XI_Motion`、
+   会话窗口的 `ConfigureNotify` 都可能不到（实测三者都出现过缺失）。现态每
+   250ms 用 `XQueryPointer` 取一次真实指针位置、用 `XGetWindowAttributes` 取一次
+   会话尺寸兜底；事件到达时仍会即时更新。相对鼠标模式（远程隐藏光标）下
+   `XQueryPointer` 返回的是被 warp 的点，但那种模式不存在"鼠标贴屏幕顶部"的语义，
+   桌面会话都是绝对模式。
+4. **位移方式**。上游每个事件把条挪 1px，每个事件都 `XMoveWindow` + 全量重绘，
+   看上去就是闪 + 抖。现态是 180ms 的 ease-out cubic 滑动，客户端主循环按
+   `xf_floatbar_next_timeout()` 唤醒下一帧（动画中 16ms 一帧；空闲时 250ms 轮询），
+   只有整数像素变化时才 `XMoveWindow`，每帧 `XFlush`，shape 掩码按尺寸缓存。
 
 现态行为：
 - `sticky:off,default:hidden`：创建后先露 1.4 秒（让用户知道有这条），然后滑回
   `y=-height`；鼠标 `root_y <= hot_zone`（6 逻辑像素）滑出
 - 鼠标在条上（Enter）或拖拽/缩放中保持显示；离开后 420ms 滑回
 - 图钉按钮切 `locked`：固定时条常驻，按钮填蓝、图标转白；再点恢复自动隐藏
-- 全屏切换时把 `floatbar->y` 与窗口一起重置，不再留下脱节状态
-- 判据：`xwininfo` 采样 bar 的 y 应从 `-35` 经 `-23/-20/-10/-4/-1` 到 `0`；
-  鼠标移开后 420ms 内保持 `0`，随后回到 `-35`
-- 判据：`XQueryPointer` 取到的是被 xfreerdp warp 之后的位置，不能拿来做 hover
-  判定，所以不采用
+- 判据（真实 Xwayland，3072×1920、dpi=2）：条 `1600x60+736`，悬停时 y 从
+  `-60` 经 `-45/-30/-14/-8/-2` 到 `0`，离开 420ms 后回到 `-60`
+- 判据：会话从 1024×768 变到 3072×1920 后，`--self-check` 日志里应出现
+  `relayout 1600x60 at 736`（debug 级）
 - 暴露时释放 shape pixmap（上游每次重绘都泄漏一个 width×height 位图）
+
+## 条上“缺一块”：XRender 的 IncludeInferiors
+
+现象：远端桌面在条下面重绘任何东西（GNOME 顶部时钟、提示气泡、通知），条对应那块就被
+抹掉，标题缺一截。
+
+根因：`xf_client.c` 给会话窗口建的 XRender picture 用了
+`pa.subwindow_mode = IncludeInferiors`，缩放后的每帧 `XRenderComposite(PictOpSrc)` 会
+**连子窗口一起覆盖**；连接栏正是该窗口的子窗口。判据（Xvfb 上 30 行小程序即可复现）：
+同样一次 `XRenderComposite`，`IncludeInferiors` 时子窗口像素被父窗口的绿色覆盖，
+`ClipByChildren` 时子窗口保持原样。
+
+现态：窗口 picture 用 `ClipByChildren`（离屏 primary 仍是 `IncludeInferiors`，它没有
+子窗口，不受影响）。代价是父窗口绘制多一层子窗口裁剪，面积只有条那么大。
 
 ## 打包：客户端必须跟主包一起升，且要断言补丁真在里面
 现象：主包已经是 0.3.20，公司机照样 200% 缩放下 `-11`，栈还是
@@ -120,14 +144,14 @@ DISPLAY=:99 LD_PRELOAD=/tmp/dpishim.so xfreerdp ... /f    # 修复前 exit 139�
 
 判据（两台机器都该一致）：
 ```bash
-rpm -q rdpflow rdpflow-freerdp-floatbar          # 主包 ≥ 0.3.27，客户端 ≥ 3.33.1-8
+rpm -q rdpflow rdpflow-freerdp-floatbar          # 主包 ≥ 0.3.27，客户端 ≥ 3.33.1-10
 strings -a /opt/freerdp-floatbar/bin/xfreerdp | grep rdpflow-floatbar-stamp
-# rdpflow-floatbar-stamp:8
+# rdpflow-floatbar-stamp:10
 ldd /opt/freerdp-floatbar/lib64/libfreerdp-client3.so.3 | grep libpulse   # 3.33.1-6 起有
 sha256sum /opt/freerdp-floatbar/bin/xfreerdp     # 与本地验证过的一致
 ```
 客户端日志里同一行带尺寸，可直接判断 dpi 有没有生效：
-`[create_floatbar]: rdpflow-floatbar-stamp:8 bar=2000x70 button=56 icon=30 dpi=2.00`
+`[create_floatbar]: rdpflow-floatbar-stamp:12 bar=1600x60 button=52 icon=36 dpi=2.00`
 
 ## 必须开 WITH_CAIRO=ON
 rdpflow 的默认画质档位下发 `/smart-sizing:on`（客户端智能缩放）。如果定制版
@@ -188,11 +212,11 @@ tarball 编一份 `xfreerdp3` 装进 `/app/bin`，而 `find_freerdp()` 的首选
 影响不到它。
 
 ## 实测（2026-12-08，Xvfb 1920×1080 + freerdp-shadow-cli）
-- 自适应：1920 宽 1x → bar `1000x35+460+0`；`Xft.dpi=192` 时 2000×70
-- 默认隐藏：会话起来先显示 1.4s，随后 `xwininfo` 读到 y=-35
-- 悬停：鼠标移到 y=2 后 y 依次 -35→-23→-20→-10→-4→-1→0（150ms 缓动）
-- 离开：鼠标到 y=600 后 420ms 内保持 0，随后回到 -35
-- 固定：点图钉后鼠标移开 1.2s 仍为 0；再点一次 1.2s 后回到 -35
+- 自适应：1920 宽 1x → bar `800x30+560`；真实 3072 宽 2x → `1600x60+736`（逻辑 800×30）
+- 默认隐藏：会话起来先显示 1.4s，随后 `xwininfo` 读到 y=-56
+- 悬停：鼠标移到 y=3 后 y 依次 -56→-42→-28→-13→-8→-2→0（180ms 缓动）
+- 离开：鼠标离开后 420ms 内保持 0，随后回到 -56
+- 固定：点图钉后鼠标移开 1.2s 仍为 0；再点一次 1.2s 后回到 -56
 - 抓指针后照样生效：先在远程区点击（触发 XGrabPointer）再悬停，显隐一致
 - 仅全屏：窗口模式（无 /f）下 X 树无 bar 窗口
 - 像素：底 #F5F7FA、字 #202530、悬停 #E4E9F0、固定 #2F6FEB

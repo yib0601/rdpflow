@@ -53,6 +53,13 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="0.3.28" date="2026-12-08">
+      <description>
+        <p>The connection bar now comes out on a real desktop, not only under Xvfb. It was created while the session window still had its pre-fullscreen size, so it cached that width and origin; after the window went fullscreen, core motion events translated the pointer with the stale origin and overrode the correct XI2 value, so the top edge never matched. Origin and metrics are recomputed on fullscreen switches, on the session window's ConfigureNotify and every 250 ms, which also samples the real pointer position.</p>
+        <p>Remote repaints no longer punch a hole in the bar: the session window's XRender picture was created with IncludeInferiors and every scaled blit of the parent drew over the floatbar child; it now uses ClipByChildren. The bar is also smaller (800x30 logical pixels, 1600x60 at 2x) with larger buttons and glyphs.</p>
+        <p>A system install is no longer mistaken for an unpacked portable bundle, which had made "Update now" write a tarball into /usr/lib/rdpflow.</p>
+      </description>
+    </release>
     <release version="0.3.27" date="2026-12-05">
       <description>
         <p>Self-update no longer dies with "The read operation timed out" on a machine whose proxy lives in the desktop settings. Only urllib's http_proxy/https_proxy/all_proxy variables were honoured, and a desktop-launched app never sees them, so the updater reached GitHub directly and stalled on the release CDN. The update path now resolves a proxy from RDPFLOW_PROXY, the proxy key in ~/.config/rdpflow/network.json, the environment, and finally the GNOME system proxy (with its ignore-hosts list), and the diagnostics log names the proxy it used.</p>
