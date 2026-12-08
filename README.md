@@ -126,6 +126,14 @@ GitHub API 在没有 `User-Agent` 时直接回 403，所以请求头固定带项
   写着 `aarch64` / `arm64` 或 `x86_64` / `amd64` 的按架构互斥，`noarch` / `_all` / `py3-none-any`
   这类通用包两种架构都匹配。渠道之间也互相排除：Linux 便携版只认 `-linux-<arch>.tar.gz`
   （不认 Windows 的 `-portable.zip`），源码运行只认 wheel。校验和与签名文件不参与推荐。
+- **出网先解析代理**：`netproxy.py` 一处决定要不要走代理、走哪个代理，检查更新与下载
+  都按它的结论发请求。优先级是 `RDPFLOW_PROXY` → `~/.config/rdpflow/network.json` 的
+  `proxy` → `http_proxy`/`https_proxy`/`all_proxy` → GNOME 系统代理（`manual` 档，带上
+  `ignore-hosts` 直连名单）→ 直连。`urllib` 只认环境变量、不读桌面会话的系统代理，而从
+  图标启动的应用拿不到 shell 里那两个变量，于是「系统里开着代理、应用却直连 GitHub」——
+  release 资产落在 `release-assets.githubusercontent.com`，国内直连常常几十秒不动，
+  `DOWNLOAD_TIMEOUT = 30` 到点就报 `The read operation timed out`。直连时也显式挂一个空
+  `ProxyHandler`，保证「解析出来的结论」和「实际怎么出网」是同一件事。
 - **线程模型**：查询在守护线程里跑，结果经 `GLib.idle_add` 回主线程，期间按钮置灰；
   网络不通、HTTP 非 200、返回体读不懂三档各给一句可执行文案。
 - **立即更新**：`selfupdate.py` 承接下载 → 安装 → 重启的整条链路，也走守护线程 +
@@ -334,6 +342,24 @@ cd rdpflow
 
 上表每一行都再过一道架构过滤：`aarch64` 的进程不会被推荐 `x86_64` 的包，
 一个匹配不上的异架构资产不如不给，让用户去发布页自己挑。
+
+### 代理
+
+检查更新与下载共用一个出网口，按下面的顺序取第一个能用的：
+
+| 顺序 | 来源 | 写法 |
+|---|---|---|
+| 1 | 环境变量 `RDPFLOW_PROXY` | `http://127.0.0.1:7890`；`off` 表示本次强制直连 |
+| 2 | `~/.config/rdpflow/network.json` | `{"proxy": "http://127.0.0.1:7890"}` |
+| 3 | 环境变量 | `https_proxy` / `http_proxy` / `all_proxy` |
+| 4 | GNOME 系统代理 | 设置 → 网络 → 网络代理，`manual` 档；`ignore-hosts` 里的主机照旧直连 |
+
+都没有就直连。`network.json` 里写 `{"proxy": ""}` 是「就要直连」，此时不再看环境变量与
+系统代理；文件不存在、JSON 坏了按「没表态」处理，继续往下找。SOCKS 地址（`socks5://…`）
+会被跳过 —— `urllib` 没有 SOCKS 支持，与其发一个注定失败的请求，不如交给下一档。
+
+诊断日志在每次更新开头记一行「更新网络：…」，写明用的是哪个代理、来自哪一档；
+报错时先看这一行，再判断是不是网络本身的问题。
 
 改文案的流程：
 

@@ -3,6 +3,31 @@
 本文件格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.3.27] - 2026-12-08
+
+### Fixed
+
+- **全屏会话里鼠标移到顶部调不出连接栏**：连接栏窗口创建时被放在 `y=0`，而状态里的
+  `y` 按「默认隐藏」记成 `-height`，之后每次显隐都判定「已经在目标位置」，一次
+  `XMoveWindow` 都不发 —— 条要么永远贴在顶部，要么再也回不来。现在窗口位置与状态
+  同步初始化，并且整套显隐改成 150ms 的 ease-out 滑动：鼠标碰到屏幕上边缘滑出、离开
+  420ms 后滑回，图钉按钮固定后常驻（按钮填蓝、图标转白），会话开始时先露 1.4 秒提示
+  位置。动画由客户端主循环按帧唤醒，不再依赖「来一个事件挪 1 像素」，所以不会闪。
+  尺寸按逻辑像素算一次再乘 DPI（此前 2x 屏上宽度被重复缩放）；图标改为浅底深色
+  （xbm 的 1 位是外框，之前把前景/背景弄反，按钮成了黑方块）。需要
+  `rdpflow-freerdp-floatbar >= 3.33.1-8`。
+
+- **点「立即更新」报 `The read operation timed out`**：更新链路只用标准库 `urllib`，而它
+  只认 `http_proxy` / `https_proxy` / `all_proxy` 环境变量，不读桌面会话里的系统代理设置。
+  从图标启动的应用拿不到 shell 里那两个变量（本仓库的 `.bashrc` 也刻意不往整个会话注入），
+  于是系统里明明开着代理，更新却直连 GitHub —— release 资产落在
+  `release-assets.githubusercontent.com`，国内直连经常几十秒不动，`DOWNLOAD_TIMEOUT = 30`
+  到点就是这句读超时（日志里 09:28:48 开始、09:29:18 失败，正好 30 秒）。
+  新增 `netproxy.py` 统一解析代理：`RDPFLOW_PROXY` → `~/.config/rdpflow/network.json` 的
+  `proxy` → 环境变量 → GNOME 系统代理（`manual` 档，连 `ignore-hosts` 直连名单一起认）
+  → 直连。检查更新与下载都按这个结论发请求，直连时显式挂空 `ProxyHandler`，免得解析结论
+  和实际出网是两回事。诊断日志多一行「更新网络：…」，写明本次用的代理与来源。
+
 ## [0.3.26] - 2026-12-04
 
 ### Added

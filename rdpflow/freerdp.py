@@ -326,12 +326,12 @@ def build_arguments(
         # 否则远程窗口整个收不到点击（0.3.10-0.3.13 的回归根因）。
         # show:fullscreen 而非 show:always：窗口模式（非全屏）下不显示连接栏。
         #
-        # sticky:on + default:visible 而不是 sticky:off + default:hidden：全屏会话会把
-        # 指针抓走，core MotionNotify 不再送到客户端，上游靠它驱动的 hover 显隐因此
-        # 拿不到坐标；结果是连接栏既不跟随也不消失，只剩"每次事件移 1px"的残影，
-        # 表现为闪 + 抖。改成常驻（locked）后 hide_and_show 整段跳过，没有任何移动，
-        # 视觉上不再抖；尺寸本身由定制客户端缩到 ~1000×40。
-        arguments.append("/floatbar:sticky:on,default:visible,show:fullscreen,position:center")
+        # sticky:off + default:hidden：连接栏平时收起，鼠标碰到屏幕顶端才滑出，
+        # 移开约 0.4 秒后自动收回；条上的固定按钮（图钉）让它在本次会话里常驻。
+        # 上游的 hover 显隐靠 core MotionNotify，全屏抓指针后可能收不到，所以定制
+        # 客户端另外从 XI2 的 root 坐标喂位置，并把 1px 步进换成带缓动的整段滑动
+        # （见 dev-tools/freerdp-floatbar/floatbar.patch）。
+        arguments.append("/floatbar:sticky:off,default:hidden,show:fullscreen,position:center")
     if connection.clipboard:
         arguments.append("+clipboard")
     if connection.audio_mode != "none":

@@ -27,7 +27,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
-from . import runtime
+from . import netproxy, runtime
 from .update import Asset, detect_channel
 
 CHUNK_SIZE = 64 * 1024
@@ -60,7 +60,7 @@ def _opener(url: str, timeout: float):
         url,
         headers={"User-Agent": "RDPFlow-updater", "Accept": "application/octet-stream"},
     )
-    return urllib.request.urlopen(request, timeout=timeout)
+    return netproxy.open_request(request, timeout)
 
 
 def download(

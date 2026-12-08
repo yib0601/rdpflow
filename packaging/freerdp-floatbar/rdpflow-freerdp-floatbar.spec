@@ -1,6 +1,6 @@
 Name:           rdpflow-freerdp-floatbar
 Version:        3.33.1
-Release:        7%{?dist}
+Release:        8%{?dist}
 Summary:        Custom FreeRDP X11 client with light flat oversized floatbar for RDPFlow
 License:        Apache-2.0
 URL:            https://github.com/FreeRDP/FreeRDP
@@ -9,9 +9,11 @@ BuildArch:      x86_64
 %description
 Custom-built xfreerdp 3.33.1 with patched X11 floatbar:
 - light flat colors (#F5F7FA bg, #202530 text)
-- adaptive width: clamp(session_width - 2*120, 320, 1000)
-- adaptive height: 4% of bar width, clamped to 28..44 px
+- adaptive width: clamp(session_width - 2*120, 320, 1000) logical px
+- adaptive height: 3.5% of bar width, clamped to 30..40 logical px
 - all metrics and the title font scale with Xft.dpi (dpi_scale = dpi/96)
+- hidden by default: slides in when the pointer touches the top edge, slides
+  away 0.4 s after it leaves, pin button keeps it on screen
 Installed under /opt/freerdp-floatbar, isolated from the system freerdp.
 rdpflow >= 0.3.18 picks it up on its own; RDPFLOW_FREERDP is only an override.
 
@@ -28,8 +30,8 @@ done
 # 这个包的 %%install 直接从已装好的 /opt 取件：只要 /opt 里还是上次没重编的
 # 二进制，打出来的包就会顶着新构建号发旧代码（公司机 3.33.1-2 就是这么漏的）。
 # 补丁在 create_floatbar() 里打了一行 stamp，装箱前先确认它真的在。
-strings -a %{buildroot}/opt/freerdp-floatbar/bin/xfreerdp | grep -q 'rdpflow-floatbar-stamp:7' || {
-  echo 'ERROR: /opt/freerdp-floatbar/bin/xfreerdp 不含 floatbar stamp 7，先在源码树里重编再打包' >&2
+strings -a %{buildroot}/opt/freerdp-floatbar/bin/xfreerdp | grep -q 'rdpflow-floatbar-stamp:8' || {
+  echo 'ERROR: /opt/freerdp-floatbar/bin/xfreerdp 不含 floatbar stamp 8，先在源码树里重编再打包' >&2
   exit 1
 }
 
@@ -43,6 +45,23 @@ strings -a %{buildroot}/opt/freerdp-floatbar/bin/xfreerdp | grep -q 'rdpflow-flo
 /opt/freerdp-floatbar/lib64/libwinpr3.so.3.33.1
 
 %changelog
+* Mon Dec 08 2026 RDPFlow contributors <yib0601@qq.com> - 3.33.1-8
+- Hidden-by-default connection bar with a real slide animation: the pointer
+  touching the top edge reveals it, leaving it hides it after 420 ms, and the
+  pin button keeps it visible for the rest of the session.
+- Fix the window/value desync that stopped show/hide from working at all: the
+  bar window was created at y=0 while the state said -height, so every later
+  move was skipped as "already there".
+- Drive the animation from the client loop (timeout wakes per frame; ease-out
+  cubic over 150 ms) instead of one pixel per event, which both looked like
+  flicker and depended on event timing.
+- Icons: the xbm marks the box with 1 bits, so foreground must carry the button
+  fill; the previous colour swap painted every icon as a solid dark square, and
+  the button windows inherited the session's black background.
+- Redraw the pin as an accent-filled button when locked, and give buttons a
+  hover fill.
+- Compute metrics in logical pixels and scale once; the old formula multiplied
+  an already-scaled width by dpi_scale again on 2x screens.
 * Thu Dec 04 2026 RDPFlow contributors <yib0601@qq.com> - 3.33.1-7
 - Shrink the bar: 1000x40 max inside a 1920-wide session instead of 1600x72.
   At the session's scale that was 83% of the screen width and 115 px tall.

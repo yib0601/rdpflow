@@ -6,7 +6,7 @@
 Name:           rdpflow
 # 版本号可被 build-rpm.sh 的 --define "version <v>" 覆盖；未传时用这里的默认值。
 # 写死会导致「源码已经 0.3.20、打出来的包还是 0.3.17」，装完行为与源码不符。
-Version:        %{!?version:0.3.26}%{?version}
+Version:        %{!?version:0.3.27}%{?version}
 # 构建号由 build-rpm.sh 通过 --define build_release=<n> 传入（RELEASE 环境变量），
 # 未传时回到 1。用自定义宏名而不是 rpm 内建的 release 宏：后者被 --define 时
 # 直接报「宏中存在空内容」，构建中断。
@@ -34,7 +34,7 @@ Requires:       libsecret
 # 定制客户端由 rdpflow-dev 元包拉入；裸装 rdpflow 时仅作建议提示。
 # 下限必须是带 2x DPI 修复的构建：不带下限时 dnf 认为已有的旧客户端已满足建议，
 # 只升 rdpflow 不升客户端，200% 缩放下还是一连就段错误。
-Recommends:     rdpflow-freerdp-floatbar >= 3.33.1-6
+Recommends:     rdpflow-freerdp-floatbar >= 3.33.1-8
 Requires:       hicolor-icon-theme
 # PyGObject 在 import Gtk 时要 cairo-1.0.typelib，gtk4 并不把它当硬依赖拉进来
 # （实测 fedora:44 上装完 gtk4 + python3-gobject 仍报
@@ -131,6 +131,13 @@ fi
 %{_metainfodir}/io.github.rdpflow.RDPFlow.metainfo.xml
 
 %changelog
+* Mon Dec 08 2026 RDPFlow contributors <yib0601@qq.com> - 0.3.27-1
+- Bring back a connection bar that hides: it now starts hidden, slides out when the
+  pointer touches the top edge, slides away 420 ms after the pointer leaves, and has a
+  pin that keeps it on screen. Requires rdpflow-freerdp-floatbar >= 3.33.1-8, where the
+  window/value desync that made hover a no-op is fixed, the 1 px walk is replaced by a
+  150 ms ease-out slide driven by the client loop, and the icons stop rendering as
+  solid black squares.
 * Thu Dec 04 2026 RDPFlow contributors <yib0601@qq.com> - 0.3.26-1
 - Find the update channel of a system-package install: RPM puts the package in
   /usr/libexec/rdpflow and deb in /usr/lib/rdpflow, neither of which is site-packages,

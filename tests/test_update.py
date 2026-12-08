@@ -13,7 +13,7 @@ import unittest
 import urllib.error
 from unittest.mock import patch
 
-from rdpflow import update
+from rdpflow import netproxy, update
 
 
 def release_json(tag="v0.4.0", assets=(), notes="新增检查更新。", page=None):
@@ -233,12 +233,12 @@ class FetchTests(unittest.TestCase):
         """没有 User-Agent 时 GitHub 直接 403，这里钉住真正发出去的请求。"""
         captured = {}
 
-        def fake_urlopen(request, timeout=None):
+        def fake_open(request, timeout=None):
             captured["request"] = request
             captured["timeout"] = timeout
             return FakeResponse(release_json())
 
-        with patch.object(update.urllib.request, "urlopen", fake_urlopen):
+        with patch.object(netproxy, "open_request", fake_open):
             update.fetch_latest("0.3.3", channel="rpm")
 
         request = captured["request"]

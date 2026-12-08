@@ -53,6 +53,11 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="0.3.27" date="2026-12-05">
+      <description>
+        <p>Self-update no longer dies with "The read operation timed out" on a machine whose proxy lives in the desktop settings. Only urllib's http_proxy/https_proxy/all_proxy variables were honoured, and a desktop-launched app never sees them, so the updater reached GitHub directly and stalled on the release CDN. The update path now resolves a proxy from RDPFLOW_PROXY, the proxy key in ~/.config/rdpflow/network.json, the environment, and finally the GNOME system proxy (with its ignore-hosts list), and the diagnostics log names the proxy it used.</p>
+      </description>
+    </release>
     <release version="0.3.26" date="2026-12-04">
       <description>
         <p>Updating a system-package install no longer dies on "No module named pip". RPM and deb put the package under /usr/libexec/rdpflow and /usr/lib/rdpflow, outside site-packages, so it was taken for a source tree and offered a wheel, while a minimal python3 on Debian or openSUSE ships without pip at all. The channel now comes from /etc/os-release, and an unpacked portable bundle is recognised by its bin/rdpflow launcher.</p>

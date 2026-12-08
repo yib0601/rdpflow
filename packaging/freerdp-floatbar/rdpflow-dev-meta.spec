@@ -1,11 +1,11 @@
 Name:           rdpflow-dev
-Version:        %{!?version:0.3.25}%{?version}
+Version:        %{!?version:0.3.27}%{?version}
 Release:        1%{?dist}
 Summary:        RDPFlow dev meta-package (light flat adaptive floatbar)
 License:        GPL-3.0-or-later
 BuildArch:      noarch
 Requires:       rdpflow = %{version}
-Requires:       rdpflow-freerdp-floatbar >= 3.33.1-6
+Requires:       rdpflow-freerdp-floatbar >= 3.33.1-8
 
 %description
 Meta-package that installs the RDPFlow dev build together with its custom
@@ -21,6 +21,9 @@ Installing this package with dnf pulls in every runtime dependency automatically
 %files
 
 %changelog
+* Mon Dec 08 2026 RDPFlow contributors <yib0601@qq.com> - 0.3.27-1
+- Track rdpflow 0.3.27 (hover-hide connection bar) and rdpflow-freerdp-floatbar
+  3.33.1-8 (slide animation, fixed show/hide desync, light icon rendering).
 * Thu Dec 04 2026 RDPFlow contributors <yib0601@qq.com> - 0.3.24-1
 - Track rdpflow 0.3.24 (session end reasons) and rdpflow-freerdp-floatbar 3.33.1-6
   (first client built with the PulseAudio backend, so remote audio works).

@@ -23,6 +23,7 @@ import urllib.request
 from dataclasses import dataclass
 from typing import Any, Callable
 
+from . import netproxy
 from .i18n import _
 
 API_ROOT = "https://api.github.com/repos/yib0601/rdpflow/releases"
@@ -324,7 +325,7 @@ def _open(url: str, timeout: float) -> Any:
             "X-GitHub-Api-Version": "2022-11-28",
         },
     )
-    return urllib.request.urlopen(request, timeout=timeout)
+    return netproxy.open_request(request, timeout)
 
 
 def parse_release(raw: dict[str, Any], current: str) -> Release:

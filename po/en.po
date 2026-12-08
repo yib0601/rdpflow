@@ -956,3 +956,31 @@ msgstr "In this update"
 msgid "发布页上有完整说明与各形态安装包。"
 msgstr "The release page has the full notes and every install format."
 
+
+#: rdpflow/netproxy.py
+msgid "环境变量 {name}"
+msgstr "environment variable {name}"
+
+#: rdpflow/netproxy.py
+msgid "环境变量 {name}_proxy"
+msgstr "environment variable {name}_proxy"
+
+#: rdpflow/netproxy.py
+msgid "桌面系统代理"
+msgstr "desktop system proxy"
+
+#: rdpflow/netproxy.py
+msgid "配置文件 {name}"
+msgstr "config file {name}"
+
+#: rdpflow/netproxy.py
+msgid "直连"
+msgstr "direct connection"
+
+#: rdpflow/netproxy.py
+msgid "{url}，来自{source}"
+msgstr "{url} (from {source})"
+
+#: rdpflow/ui.py
+msgid "更新网络：{proxy}"
+msgstr "Update network: {proxy}"

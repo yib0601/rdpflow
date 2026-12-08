@@ -45,6 +45,7 @@ from .freerdp import (
 from .keyring import KeyringError, PasswordKeyring
 from .i18n import _
 from . import selfupdate
+from . import netproxy
 from .sessionbar import SessionBar, leave_fullscreen, session_bar_supported
 from .layout import primary_screen, window_default_size, window_min_size
 from .models import (
@@ -1427,6 +1428,11 @@ class RDPFlowWindow(Adw.ApplicationWindow):
 
     def _install_worker(self, asset: Asset, channel: str) -> None:
         """子线程体：下载 → 生成安装方案 → 执行 → 重启。只回结论，不碰控件。"""
+        # 走没走代理、走的哪个代理先落进日志：更新失败时这一行就是根因线索，
+        # 而解析代理要起 gsettings 子进程，放在子线程里算，不占主线程。
+        GLib.idle_add(
+            self.append_log, _("更新网络：{proxy}").format(proxy=netproxy.summary())
+        )
         try:
             with tempfile.TemporaryDirectory(prefix="rdpflow-update-") as scratch:
                 def report(done: int, total: int) -> None:

@@ -156,16 +156,16 @@ class ArgumentTests(unittest.TestCase):
     def test_native_floatbar_is_always_used_for_session_bar(self):
         """连接栏统一用原生 floatbar；session_bar 参数不再改变这一行为。"""
         profile = Connection(host="192.0.2.10")
-        expected = "/floatbar:sticky:on,default:visible,show:fullscreen,position:center"
+        expected = "/floatbar:sticky:off,default:hidden,show:fullscreen,position:center"
         self.assertIn(expected, build_arguments(profile, None))
         self.assertIn(expected, build_arguments(profile, None, session_bar=True))
 
-    def test_floatbar_stays_put_instead_of_hiding(self):
-        """连接栏常驻：hover 显隐要靠 core MotionNotify，全屏抓指针后收不到，只会抖。"""
+    def test_floatbar_hides_until_hovered(self):
+        """连接栏默认收起，鼠标到顶部才滑出；固定按钮在会话内由客户端自己管。"""
         profile = Connection(host="192.0.2.10")
         arg = next(a for a in build_arguments(profile, None) if a.startswith("/floatbar:"))
-        self.assertIn("sticky:on", arg)
-        self.assertIn("default:visible", arg)
+        self.assertIn("sticky:off", arg)
+        self.assertIn("default:hidden", arg)
 
     def test_floatbar_only_shows_in_fullscreen(self):
         """连接栏只在全屏模式显示：show:fullscreen，窗口模式不显示。"""
