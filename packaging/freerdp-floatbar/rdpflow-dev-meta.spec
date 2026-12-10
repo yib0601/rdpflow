@@ -1,11 +1,11 @@
 Name:           rdpflow-dev
-Version:        %{!?version:0.3.27}%{?version}
+Version:        %{!?version:0.3.29}%{?version}
 Release:        1%{?dist}
 Summary:        RDPFlow dev meta-package (light flat adaptive floatbar)
 License:        GPL-3.0-or-later
 BuildArch:      noarch
 Requires:       rdpflow = %{version}
-Requires:       rdpflow-freerdp-floatbar >= 3.33.1-12
+Requires:       rdpflow-freerdp-floatbar >= 3.33.1-13
 
 %description
 Meta-package that installs the RDPFlow dev build together with its custom

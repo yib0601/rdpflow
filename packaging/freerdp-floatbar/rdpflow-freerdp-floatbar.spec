@@ -1,6 +1,6 @@
 Name:           rdpflow-freerdp-floatbar
 Version:        3.33.1
-Release:        12%{?dist}
+Release:        13%{?dist}
 Summary:        Custom FreeRDP X11 client with light flat oversized floatbar for RDPFlow
 License:        Apache-2.0
 URL:            https://github.com/FreeRDP/FreeRDP
@@ -14,6 +14,8 @@ Custom-built xfreerdp 3.33.1 with patched X11 floatbar:
 - all metrics and the title font scale with Xft.dpi (dpi_scale = dpi/96)
 - hidden by default: slides in when the pointer touches the top edge, slides
   away 0.4 s after it leaves, pin button keeps it on screen
+- reconnect notice is a centered child of the session window (DPI aware); click it
+  or press Esc to cancel, and cancellation takes effect within 10 ms
 Installed under /opt/freerdp-floatbar, isolated from the system freerdp.
 rdpflow >= 0.3.18 picks it up on its own; RDPFLOW_FREERDP is only an override.
 
@@ -30,8 +32,8 @@ done
 # 这个包的 %%install 直接从已装好的 /opt 取件：只要 /opt 里还是上次没重编的
 # 二进制，打出来的包就会顶着新构建号发旧代码（公司机 3.33.1-2 就是这么漏的）。
 # 补丁在 create_floatbar() 里打了一行 stamp，装箱前先确认它真的在。
-strings -a %{buildroot}/opt/freerdp-floatbar/bin/xfreerdp | grep -q 'rdpflow-floatbar-stamp:12' || {
-  echo 'ERROR: /opt/freerdp-floatbar/bin/xfreerdp 不含 floatbar stamp 12，先在源码树里重编再打包' >&2
+strings -a %{buildroot}/opt/freerdp-floatbar/bin/xfreerdp | grep -q 'rdpflow-floatbar-stamp:13' || {
+  echo 'ERROR: /opt/freerdp-floatbar/bin/xfreerdp 不含 floatbar stamp 13，先在源码树里重编再打包' >&2
   exit 1
 }
 
@@ -45,6 +47,21 @@ strings -a %{buildroot}/opt/freerdp-floatbar/bin/xfreerdp | grep -q 'rdpflow-flo
 /opt/freerdp-floatbar/lib64/libwinpr3.so.3.33.1
 
 %changelog
+* Wed Dec 10 2026 RDPFlow contributors <yib0601@qq.com> - 3.33.1-13
+- Put the reconnect notice inside the session window. It used to be a 420x90
+  top-level window at 0,0 with no transient relation to the session, so another
+  window could cover it while the client thread was blocked retrying; all the
+  user saw was a frozen picture and a connection bar that did not react. It is
+  now a centered child of the session window, moves/closes with it, scales with
+  Xft.dpi and can no longer be separated from the remote screen.
+- Make cancel actually cancel. The old WM_DELETE handler only set the abort
+  event, which a network disconnect also sets, and the next freerdp_reconnect
+  reset it; the retry loop then slept out the full TCP connect timeout before
+  trying again. Clicking the notice or pressing Esc now disables auto reconnect,
+  and client_auto_reconnect_do checks that setting every 10 ms, so the client
+  exits immediately. A normal disconnect still retries and reconnects.
+- Bump the build stamp to rdpflow-floatbar-stamp:13 and assert it in %check.
+
 * Mon Dec 08 2026 RDPFlow contributors <yib0601@qq.com> - 3.33.1-12
 - Stop remote updates from punching through the connection bar. The XRender
   picture used for the session window was created with IncludeInferiors, so every

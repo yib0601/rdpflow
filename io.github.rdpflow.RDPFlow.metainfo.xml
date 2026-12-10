@@ -53,6 +53,12 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="0.3.29" date="2026-12-10">
+      <description>
+        <p>The reconnect notice is now part of the session window instead of a separate 420x90 window at the root origin. While FreeRDP retries, the client thread cannot process session input, so a root-level notice could be covered by any other window and the frozen session looked like a hard hang. The notice is now a centered child of the session window, moves and closes with it, scales with the display DPI, and shows the attempt counter plus a cancel hint.</p>
+        <p>Clicking the notice or pressing Esc now cancels immediately. The old close handler only aborted the attempt, while the retry loop neither checked the abort event nor kept it across freerdp_reconnect; cancelling now disables auto reconnect and the wait loop checks that every 10 ms instead of waiting out the 15 s TCP timeout. Normal auto reconnect still works.</p>
+      </description>
+    </release>
     <release version="0.3.28" date="2026-12-08">
       <description>
         <p>The connection bar now comes out on a real desktop, not only under Xvfb. It was created while the session window still had its pre-fullscreen size, so it cached that width and origin; after the window went fullscreen, core motion events translated the pointer with the stale origin and overrode the correct XI2 value, so the top edge never matched. Origin and metrics are recomputed on fullscreen switches, on the session window's ConfigureNotify and every 250 ms, which also samples the real pointer position.</p>

@@ -151,7 +151,7 @@ ldd /opt/freerdp-floatbar/lib64/libfreerdp-client3.so.3 | grep libpulse   # 3.33
 sha256sum /opt/freerdp-floatbar/bin/xfreerdp     # 与本地验证过的一致
 ```
 客户端日志里同一行带尺寸，可直接判断 dpi 有没有生效：
-`[create_floatbar]: rdpflow-floatbar-stamp:12 bar=1600x60 button=52 icon=36 dpi=2.00`
+`[create_floatbar]: rdpflow-floatbar-stamp:13 bar=1600x60 button=52 icon=36 dpi=2.00`
 
 ## 必须开 WITH_CAIRO=ON
 rdpflow 的默认画质档位下发 `/smart-sizing:on`（客户端智能缩放）。如果定制版
@@ -174,6 +174,42 @@ audin 也挂在同一个不存在的 `/dev/dsp` 上 —— 远程声音被丢弃
 ## 仅全屏显示
 rdpflow/freerdp.py 下发 `show:fullscreen`（不是 `show:always`）：窗口模式下不创建
 floatbar，只有全屏会话才显示连接栏。已实测：非全屏会话 X 树里无 bar 窗口。
+
+## 断线重连：提示必须挂在会话窗口里
+
+现象：网络一断，会多出一个框；框被别的窗口盖住后，远程画面和连接栏都像卡死，等很久
+才退出。
+
+根因两层：
+- `client/X11/xf_reconnect.c` 的 `xf_retry_dialog()` 在根窗口 `0,0` 建一个 420×90 的
+  top-level，没有 `XSetTransientForHint`，也不是会话窗口的子窗口。重连期间客户端主
+  线程阻塞在 `client_auto_reconnect_do()`，会话不处理输入；提示框被盖住就只剩冻结画面。
+- 取消链路是坏的：WM_DELETE 只让 `xf_process_x_events()` 返回 FALSE，进而置 abort
+  事件；但网络断开本身也会置这个事件，下一轮 `freerdp_reconnect()` 又先
+  `utils_reset_abort()` 把它清掉，等待循环也不看它。于是点关闭后仍会把 5 次、每次
+  15 秒的重试跑完。
+
+现态：
+- 提示是会话窗口的**子窗口**，居中，尺寸按 `Xft.dpi` 缩放；父窗口 ConfigureNotify
+  时重新居中，父窗口关闭/最小化时一起消失。顶部黑条白字 `Connection lost`，正文是
+  `Reconnecting: attempt N of M`，底部提示点击或 Esc 取消。
+- 取消时把 `FreeRDP_AutoReconnectionEnabled` 置 FALSE；`client_auto_reconnect_do()`
+  的等待循环每 10ms 读一次，命中就返回。`xf_retry_dialog()` 下一次也不会再建提示。
+- 全屏抓指针时 `XGrabPointer(..., owner_events=False)` 会把点击送到会话窗口，所以
+  `xf_reconnect_event()` 另外用遮罩矩形判断会话窗口坐标里的 ButtonPress；Esc 走
+  会话窗口的 KeyPress。
+
+判据（Xvfb + `freerdp-shadow-cli`，见下）：
+```bash
+# 断线后：遮罩是会话窗口的子窗口，居中
+xwininfo -root -tree
+#   0x... "FreeRDP: ..."  1280x800+0+0
+#     0x... (has no name): ()  460x124+410+338
+# 点击遮罩或按 Esc：进程 1 秒内退出，日志出现
+#   [client_auto_reconnect_do]: Auto reconnect cancelled
+# 服务端恢复：继续重试并重连，日志不应出现 Auto reconnect cancelled
+```
+构建号 `rdpflow-floatbar-stamp:13`，`%check` 会断言它真的在二进制里。
 
 ## 构建（Fedora 45）
 ```bash

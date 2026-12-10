@@ -27,7 +27,7 @@
 +/* RDPFlow custom: build stamp. It ends up both in `strings` output and in the
 + * client log, so packaging can assert that the binary it is about to ship really
 + * carries this patch instead of quietly repackaging a stale build. */
-+#define RDPFLOW_FLOATBAR_STAMP "rdpflow-floatbar-stamp:12"
++#define RDPFLOW_FLOATBAR_STAMP "rdpflow-floatbar-stamp:13"
 +
 +/* RDPFlow custom: light flat oversized floatbar (mstsc-like).
 + * All metrics are derived from the session width at runtime (see create_floatbar),
@@ -1116,3 +1116,299 @@
  
  		if (waitStatus == WAIT_FAILED)
  			break;
+
+--- a/client/X11/xf_reconnect.c
++++ b/client/X11/xf_reconnect.c
+@@ -17,29 +17,173 @@
+ 
+ #include <freerdp/config.h>
+ #include <freerdp/client.h>
++#include <X11/keysym.h>
+ #include "xf_reconnect.h"
+ #include "xf_utils.h"
+ 
++/* RDPFlow custom: the reconnect notice is an overlay inside the session window,
++ * not a separate top level window at the root origin. The client thread is busy
++ * retrying the connection while this is on screen, so the session cannot process
++ * input anyway; if the notice is a root window the user can cover it with any
++ * other window and the frozen session looks like a hard hang. As a child of the
++ * session window it is clipped to, moves with, and is destroyed with the session,
++ * and it is always visible while the session itself is visible. */
++#define RECONNECT_BOX_WIDTH 460
++#define RECONNECT_BOX_HEIGHT 124
++#define RECONNECT_BOX_MIN_WIDTH 280
++#define RECONNECT_BOX_MARGIN 24
++#define RECONNECT_BANNER_HEIGHT 38
++#define RECONNECT_TITLE_Y 26
++#define RECONNECT_MESSAGE_Y 70
++#define RECONNECT_HINT_Y 104
++#define RECONNECT_FONT_PX 15
++
++static double xf_reconnect_dpi_scale(xfContext* xfc)
++{
++	const char* dpi = XGetDefault(xfc->display, "Xft", "dpi");
++	char* end = nullptr;
++
++	if (dpi)
++	{
++		const double value = strtod(dpi, &end);
++		if ((end != dpi) && (value > 0.0))
++		{
++			double scale = value / 96.0;
++			if (scale < 1.0)
++				scale = 1.0;
++			if (scale > 4.0)
++				scale = 4.0;
++			return scale;
++		}
++	}
++	return 1.0;
++}
++
++static XFontStruct* xf_reconnect_load_font(xfContext* xfc, double scale)
++{
++	char name[128] = { 0 };
++	const int size = (int)(RECONNECT_FONT_PX * scale + 0.5);
++	XFontStruct* font = nullptr;
++
++	(void)snprintf(name, sizeof(name), "-misc-liberation sans-bold-r-normal--%d-*-*-*-*-*-*-*",
++	               size);
++	font = XLoadQueryFont(xfc->display, name);
++	if (!font)
++		font = XLoadQueryFont(xfc->display, "fixed");
++	return font;
++}
++
++static BOOL xf_reconnect_cancel(xfContext* xfc)
++{
++	/* Disabling auto reconnect is the cancel flag the common retry loop can see;
++	 * the abort event is also set by the network disconnect that started this. */
++	(void)freerdp_settings_set_bool(xfc->common.context.settings,
++	                                FreeRDP_AutoReconnectionEnabled, FALSE);
++	return FALSE;
++}
++
++static Window xf_reconnect_parent(xfContext* xfc)
++{
++	if (xfc->window && xfc->window->handle)
++		return xfc->window->handle;
++	return DefaultRootWindow(xfc->display);
++}
++
++static void xf_reconnect_layout(xfContext* xfc)
++{
++	WINPR_ASSERT(xfc);
++
++	if (!xfc->reconnectWindow)
++		return;
++
++	const Window parent = xf_reconnect_parent(xfc);
++	XWindowAttributes attr = { 0 };
++	if (!XGetWindowAttributes(xfc->display, parent, &attr))
++		return;
++
++	const double scale = xf_reconnect_dpi_scale(xfc);
++	int width = (int)(RECONNECT_BOX_WIDTH * scale + 0.5);
++	int height = (int)(RECONNECT_BOX_HEIGHT * scale + 0.5);
++	const int margin = (int)(RECONNECT_BOX_MARGIN * scale + 0.5);
++
++	if ((attr.width > 2 * margin) && (width > attr.width - 2 * margin))
++		width = attr.width - 2 * margin;
++	if (width < RECONNECT_BOX_MIN_WIDTH)
++		width = RECONNECT_BOX_MIN_WIDTH;
++	if (height > attr.height)
++		height = attr.height;
++
++	int x = (attr.width - width) / 2;
++	int y = (attr.height - height) / 2;
++	if (x < 0)
++		x = 0;
++	if (y < 0)
++		y = 0;
++
++	XMoveResizeWindow(xfc->display, xfc->reconnectWindow, (unsigned int)x, (unsigned int)y,
++	                  (unsigned int)width, (unsigned int)height);
++	XRaiseWindow(xfc->display, xfc->reconnectWindow);
++}
++
++static void xf_reconnect_draw_line(xfContext* xfc, GC gc, XFontStruct* font, int window_width,
++                                   int y, const char* text, unsigned long color)
++{
++	if (!text)
++		return;
++
++	const int length = (int)strlen(text);
++	int x = 16;
++	if (font)
++	{
++		XSetFont(xfc->display, gc, font->fid);
++		x = (window_width - XTextWidth(font, text, length)) / 2;
++	}
++	if (x < 0)
++		x = 0;
++	XSetForeground(xfc->display, gc, color);
++	XDrawString(xfc->display, xfc->reconnectWindow, gc, x, y, text, length);
++}
++
+ static void xf_reconnect_draw(xfContext* xfc)
+ {
+ 	WINPR_ASSERT(xfc);
+-	LogDynAndXFlush(xfc->log, xfc->display);
++	WINPR_ASSERT(xfc->reconnectWindow);
++
+ 	const int screen = DefaultScreen(xfc->display);
+-	GC gc = LogDynAndXCreateGC(xfc->log, xfc->display, xfc->reconnectWindow, 0, nullptr);
++	const unsigned long white = WhitePixel(xfc->display, screen);
++	const unsigned long black = BlackPixel(xfc->display, screen);
++	XWindowAttributes attr = { 0 };
++
++	if (!XGetWindowAttributes(xfc->display, xfc->reconnectWindow, &attr))
++		return;
++
++	GC gc = XCreateGC(xfc->display, xfc->reconnectWindow, 0, nullptr);
+ 	if (!gc)
+ 		return;
+-	LogDynAndXSetForeground(xfc->log, xfc->display, gc, BlackPixel(xfc->display, screen));
+-	XFontStruct* font = XLoadQueryFont(xfc->display, "10x20");
+-	if (font)
+-		XSetFont(xfc->display, gc, font->fid);
+-	LogDynAndXClearWindow(xfc->log, xfc->display, xfc->reconnectWindow);
+-	XDrawString(xfc->display, xfc->reconnectWindow, gc, 16, 30, xfc->reconnectMessage,
+-	            (int)strlen(xfc->reconnectMessage));
+-	const char cancel[] = "Close this window to cancel.";
+-	XDrawString(xfc->display, xfc->reconnectWindow, gc, 16, 60, cancel, sizeof(cancel) - 1);
++
++	const double scale = xf_reconnect_dpi_scale(xfc);
++	XFontStruct* font = xf_reconnect_load_font(xfc, scale);
++
++	/* Body first, then a black banner with white title text. */
++	XSetForeground(xfc->display, gc, white);
++	XFillRectangle(xfc->display, xfc->reconnectWindow, gc, 0, 0, (unsigned int)attr.width,
++	               (unsigned int)attr.height);
++	XSetForeground(xfc->display, gc, black);
++	XFillRectangle(xfc->display, xfc->reconnectWindow, gc, 0, 0, (unsigned int)attr.width,
++	               (unsigned int)(RECONNECT_BANNER_HEIGHT * scale + 0.5));
++	XDrawRectangle(xfc->display, xfc->reconnectWindow, gc, 0, 0,
++	               (unsigned int)(attr.width - 1), (unsigned int)(attr.height - 1));
++
++	xf_reconnect_draw_line(xfc, gc, font, attr.width, (int)(RECONNECT_TITLE_Y * scale + 0.5),
++	                       "Connection lost", white);
++	xf_reconnect_draw_line(xfc, gc, font, attr.width, (int)(RECONNECT_MESSAGE_Y * scale + 0.5),
++	                       xfc->reconnectMessage, black);
++	xf_reconnect_draw_line(xfc, gc, font, attr.width, (int)(RECONNECT_HINT_Y * scale + 0.5),
++	                       "Click this box or press Esc to cancel", black);
++
+ 	if (font)
+ 		XFreeFont(xfc->display, font);
+-	LogDynAndXFreeGC(xfc->log, xfc->display, gc);
++	XFreeGC(xfc->display, gc);
+ 	LogDynAndXFlush(xfc->log, xfc->display);
+ }
+ 
+@@ -56,14 +200,14 @@
+ 	if (!xfc->reconnectWindow)
+ 	{
+ 		const int screen = DefaultScreen(xfc->display);
+-		xfc->reconnectWindow =
+-		    XCreateSimpleWindow(xfc->display, DefaultRootWindow(xfc->display), 0, 0, 420, 90, 1,
+-		                        BlackPixel(xfc->display, screen), WhitePixel(xfc->display, screen));
+-		XStoreName(xfc->display, xfc->reconnectWindow, "FreeRDP - Reconnecting");
+-		LogDynAndXSelectInput(xfc->log, xfc->display, xfc->reconnectWindow, ExposureMask);
+-		XSetWMProtocols(xfc->display, xfc->reconnectWindow, &xfc->WM_DELETE_WINDOW, 1);
+-		XMapRaised(xfc->display, xfc->reconnectWindow);
++		xfc->reconnectWindow = XCreateSimpleWindow(
++		    xfc->display, xf_reconnect_parent(xfc), 0, 0, 1, 1, 1,
++		    BlackPixel(xfc->display, screen), WhitePixel(xfc->display, screen));
++		XSelectInput(xfc->display, xfc->reconnectWindow, ExposureMask | ButtonPressMask);
++		XSetWindowBackground(xfc->display, xfc->reconnectWindow,
++		                     WhitePixel(xfc->display, screen));
+ 	}
++
+ 	const UINT32 max =
+ 	    freerdp_settings_get_uint32(instance->context->settings, FreeRDP_AutoReconnectMaxRetries);
+ 	if (max)
+@@ -72,6 +216,9 @@
+ 	else
+ 		(void)snprintf(xfc->reconnectMessage, sizeof(xfc->reconnectMessage),
+ 		               "Reconnecting: attempt %zu", current + 1);
++
++	xf_reconnect_layout(xfc);
++	XMapRaised(xfc->display, xfc->reconnectWindow);
+ 	xf_reconnect_draw(xfc);
+ 	xf_unlock_x11(xfc);
+ 	return delay;
+@@ -82,16 +229,42 @@
+ 	WINPR_ASSERT(xfc);
+ 	WINPR_ASSERT(event);
+ 
+-	if (!xfc->reconnectWindow || (event->xany.window != xfc->reconnectWindow))
++	if (!xfc->reconnectWindow)
++		return TRUE;
++
++	if (event->xany.window == xfc->reconnectWindow)
++	{
++		if (event->type == Expose)
++			xf_reconnect_draw(xfc);
++		else if (event->type == ButtonPress)
++			return xf_reconnect_cancel(xfc);
+ 		return TRUE;
++	}
+ 
+-	if (event->type == Expose)
+-		xf_reconnect_draw(xfc);
+-	else if (event->type == ClientMessage && event->xclient.format == 32 &&
+-	         event->xclient.message_type == xfc->WM_PROTOCOLS &&
+-	         (Atom)event->xclient.data.l[0] == xfc->WM_DELETE_WINDOW)
++	if (xfc->window && (event->xany.window == xfc->window->handle))
+ 	{
+-		return FALSE;
++		if ((event->type == KeyPress) &&
++		    (event->xkey.keycode == XKeysymToKeycode(xfc->display, XK_Escape)))
++			return xf_reconnect_cancel(xfc);
++
++		/* A fullscreen session grabs the pointer with owner_events=False, so a
++		 * click on the child overlay is delivered to the session window instead
++		 * of the overlay. Translate the click against the overlay geometry and
++		 * cancel when it lands inside. */
++		if (event->type == ButtonPress)
++		{
++			XWindowAttributes box = { 0 };
++			if (XGetWindowAttributes(xfc->display, xfc->reconnectWindow, &box) &&
++			    (event->xbutton.x >= box.x) && (event->xbutton.x < box.x + box.width) &&
++			    (event->xbutton.y >= box.y) && (event->xbutton.y < box.y + box.height))
++				return xf_reconnect_cancel(xfc);
++		}
++
++		if (event->type == ConfigureNotify)
++		{
++			xf_reconnect_layout(xfc);
++			xf_reconnect_draw(xfc);
++		}
+ 	}
+ 	return TRUE;
+ }
+
+--- a/client/common/client.c
++++ b/client/common/client.c
+@@ -1530,8 +1530,21 @@
+ 			return FALSE;
+ 		}
+ 
++		/* RDPFlow custom: wake up often enough to honour a cancel while waiting
++		 * for the next attempt. The X11 reconnect notice disables auto reconnect
++		 * when the user clicks it (the abort event alone is not usable here: a
++		 * network disconnect sets it before the first retry). Without this the
++		 * user has to wait out the full TCP connect timeout (15 s by default). */
+ 		for (SSIZE_T x = 0; x < delay / 10; x++)
++		{
++			if (!freerdp_settings_get_bool(instance->context->settings,
++			                               FreeRDP_AutoReconnectionEnabled))
++			{
++				WLog_INFO(TAG, "Auto reconnect cancelled");
++				return FALSE;
++			}
+ 			Sleep(10);
++		}
+ 	}
+ 
+ 	WLog_ERR(TAG, "Maximum reconnect retries exceeded");

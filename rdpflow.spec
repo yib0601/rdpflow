@@ -6,7 +6,7 @@
 Name:           rdpflow
 # 版本号可被 build-rpm.sh 的 --define "version <v>" 覆盖；未传时用这里的默认值。
 # 写死会导致「源码已经 0.3.20、打出来的包还是 0.3.17」，装完行为与源码不符。
-Version:        %{!?version:0.3.28}%{?version}
+Version:        %{!?version:0.3.29}%{?version}
 # 构建号由 build-rpm.sh 通过 --define build_release=<n> 传入（RELEASE 环境变量），
 # 未传时回到 1。用自定义宏名而不是 rpm 内建的 release 宏：后者被 --define 时
 # 直接报「宏中存在空内容」，构建中断。
@@ -34,7 +34,7 @@ Requires:       libsecret
 # 定制客户端由 rdpflow-dev 元包拉入；裸装 rdpflow 时仅作建议提示。
 # 下限必须是带 2x DPI 修复的构建：不带下限时 dnf 认为已有的旧客户端已满足建议，
 # 只升 rdpflow 不升客户端，200% 缩放下还是一连就段错误。
-Recommends:     rdpflow-freerdp-floatbar >= 3.33.1-12
+Recommends:     rdpflow-freerdp-floatbar >= 3.33.1-13
 Requires:       hicolor-icon-theme
 # PyGObject 在 import Gtk 时要 cairo-1.0.typelib，gtk4 并不把它当硬依赖拉进来
 # （实测 fedora:44 上装完 gtk4 + python3-gobject 仍报
@@ -131,6 +131,18 @@ fi
 %{_metainfodir}/io.github.rdpflow.RDPFlow.metainfo.xml
 
 %changelog
+* Wed Dec 10 2026 RDPFlow contributors <yib0601@qq.com> - 0.3.29-1
+- Keep the reconnect notice attached to the session: FreeRDP used to open a bare
+  420x90 root window at 0,0 while the client thread was blocked retrying, so any
+  other window could cover it and the frozen session looked like a hard hang. The
+  notice is now a centered child of the session window, scales with Xft.dpi, and
+  shows "Connection lost", the attempt counter and a cancel hint.
+- Make clicking it or pressing Esc actually cancel: the old close handler only
+  aborted the attempt, and the retry loop neither checked the abort event nor kept
+  it (freerdp_reconnect clears it). Cancelling now disables auto reconnect, which
+  the wait loop checks every 10 ms, so the client exits immediately instead of
+  waiting out the 15 s TCP timeout. Normal auto reconnect is unchanged.
+  Requires rdpflow-freerdp-floatbar >= 3.33.1-13.
 * Mon Dec 08 2026 RDPFlow contributors <yib0601@qq.com> - 0.3.28-1
 - Make the connection bar usable on a real desktop: the bar was created while the session
   window was still at its pre-fullscreen size, so it cached that width and origin and
