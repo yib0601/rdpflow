@@ -134,6 +134,40 @@ class PlanTests(unittest.TestCase):
         wheel = selfupdate.make_plan(self.asset, "source", self.downloaded)
         self.assertIn("pip", wheel.commands[0])
 
+    def test_unsigned_rpm_skips_signature_check(self):
+        """CI 打出的 rpm 不签名，rpm 6 默认策略会拒装，方案必须自带 --nosignature。"""
+        with patch.object(selfupdate, "rpm_signatures", return_value=()):
+            plan = selfupdate.make_plan(self.asset, "rpm", self.downloaded)
+        self.assertIn("--nosignature", plan.commands[0])
+        self.assertTrue(self._has_sequence(plan.commands[0], ("rpm", "-Uvh")))
+
+    def test_signed_rpm_keeps_signature_check(self):
+        """包里有签名（哪怕密钥不在本机）就不能跳过验签，让 rpm 自己报错。"""
+        with patch.object(selfupdate, "rpm_signatures", return_value=("RSA/SHA256, Key ID abc",)):
+            plan = selfupdate.make_plan(self.asset, "rpm", self.downloaded)
+        self.assertNotIn("--nosignature", plan.commands[0])
+
+    def test_unknown_signature_state_keeps_signature_check(self):
+        """读不出签名时按「有签名」处理：放松验签的代价比多报一次错误大。"""
+        with patch.object(selfupdate, "rpm_signatures", return_value=None):
+            plan = selfupdate.make_plan(self.asset, "rpm", self.downloaded)
+        self.assertNotIn("--nosignature", plan.commands[0])
+
+    def test_rpm_signatures_reads_query_output(self):
+        unsigned = subprocess.CompletedProcess(args=("rpm",), returncode=0, stdout="", stderr="")
+        signed = subprocess.CompletedProcess(
+            args=("rpm",), returncode=0, stdout="RSA/SHA256, Key ID 1\n\n", stderr=""
+        )
+        broken = subprocess.CompletedProcess(args=("rpm",), returncode=1, stdout="", stderr="no such file")
+        with patch("rdpflow.selfupdate.subprocess.run", return_value=unsigned):
+            self.assertEqual(selfupdate.rpm_signatures(Path("/tmp/a.rpm")), ())
+        with patch("rdpflow.selfupdate.subprocess.run", return_value=signed):
+            self.assertEqual(selfupdate.rpm_signatures(Path("/tmp/a.rpm")), ("RSA/SHA256, Key ID 1",))
+        with patch("rdpflow.selfupdate.subprocess.run", return_value=broken):
+            self.assertIsNone(selfupdate.rpm_signatures(Path("/tmp/a.rpm")))
+        with patch("rdpflow.selfupdate.subprocess.run", side_effect=OSError("no rpm")):
+            self.assertIsNone(selfupdate.rpm_signatures(Path("/tmp/a.rpm")))
+
     def test_package_falls_back_to_sudo_without_pkexec(self):
         # CI runner 没有 pkexec，提权前缀变成 sudo -n 两段；动作片段不能跟着错位。
         with patch.object(selfupdate.shutil, "which", return_value=None):

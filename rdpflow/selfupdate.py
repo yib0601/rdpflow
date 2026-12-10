@@ -274,6 +274,36 @@ def portable_root() -> Path:
     return Path(runtime.__file__).resolve().parent.parent.parent
 
 
+# rpm 6 起，默认策略是 `_pkgverify_level all`：连本地 `rpm -Uvh` 都拒绝未签名的包，
+# 报「软件包未核验：没有签名」并以状态码 2 退出。本项目的 CI 不签名，发布出去的
+# 每个 rpm 签名位都是空的，所以更新时内联的 `rpm -Uvh` 必然失败。补 `--nosignature`
+# 只在「包里本来就没有签名可校验」时才允许，签过名的包仍照常校验。
+RPM_SIGNATURE_TAGS = ("RSAHEADER", "SIGPGP", "SIGGPG", "DSAHEADER")
+RPM_SIGNATURE_QUERY = "".join(f"[%{{{tag}:pgpsig}}]" for tag in RPM_SIGNATURE_TAGS)
+
+
+def rpm_signatures(package: Path) -> tuple[str, ...] | None:
+    """包里带哪几种 OpenPGP 签名；``None`` 表示判断不了（查不到或 rpm 读不开）。
+
+    ``[%{tag:pgpsig}]`` 的方括号只输出实际存在的签名，因此未签名的包拿到空串。
+    判断不了时按「有签名」处理：老版本 rpm 默认不强制验签，收紧不会让更新失败，
+    放松却等于让一个可能被篡改的包过关。
+    """
+    try:
+        result = subprocess.run(
+            ("rpm", "-qp", "--qf", RPM_SIGNATURE_QUERY, str(package)),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
+    except OSError:
+        return None
+    if result.returncode:
+        return None
+    return tuple(line.strip() for line in (result.stdout or "").splitlines() if line.strip())
+
+
 def make_plan(
     asset: Asset,
     channel: str | None,
@@ -316,7 +346,12 @@ def make_plan(
         command = _privileged("dpkg", "-i", str(downloaded))
         return UpdatePlan(channel, asset, "package", downloaded, commands=(command,))
     if channel == "rpm":
-        command = _privileged("rpm", "-Uvh", "--replacepkgs", str(downloaded))
+        flags = ["-Uvh", "--replacepkgs"]
+        # 只在包确实没有签名可用时才跳过验签；有签名（哪怕密钥不在本机）就让 rpm
+        # 自己报错，那才是真的不该装。
+        if rpm_signatures(downloaded) == ():
+            flags.append("--nosignature")
+        command = _privileged("rpm", *flags, str(downloaded))
         return UpdatePlan(channel, asset, "package", downloaded, commands=(command,))
     # source / wheel：强制重装 wheel，不动依赖，免得把系统里其它包一起升级。
     # 这条命令只是首选途径：解释器里没有 pip 时 ``execute`` 会改成直接解 wheel。

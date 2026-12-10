@@ -3,6 +3,16 @@
 本文件格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [Unreleased]
+
+### Fixed
+
+- **Fedora 上「立即更新」报「软件包未核验：没有签名」并以状态码 2 失败**：更新器内联
+  执行 `rpm -Uvh`，而 rpm 6 起的默认策略 `_pkgverify_level all` 拒绝未签名包，发布出去的
+  rpm 又都没有签名。现在先用 `rpm -qp --qf '[%{RSAHEADER:pgpsig}]…'` 探一次包内签名，
+  只有确实没有签名可校验时才补 `--nosignature`；带签名的包照旧验签，读不出签名状态时
+  也按带签名处理。
+
 ## [0.3.29] - 2026-12-10
 
 ### Fixed
