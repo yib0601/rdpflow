@@ -576,6 +576,7 @@ jobs:
           if command -v apt-get >/dev/null 2>&1; then
             apt-get update
             apt-get install -y --no-install-recommends \
+              ca-certificates gcc g++ \
               dpkg-dev python3 git tar gzip cmake ninja-build curl patch binutils \
               libx11-dev libxext-dev libxrandr-dev libxinerama-dev libxcursor-dev \
               libxi-dev libxdamage-dev libxfixes-dev libxkbfile-dev libssl-dev \
@@ -583,6 +584,7 @@ jobs:
               libcairo2-dev libpulse-dev
           else
             dnf install -y rpm-build desktop-file-utils python3 tar gzip diffutils git \
+              gcc gcc-c++ \
               cmake ninja-build curl patch binutils \
               libX11-devel libXext-devel libXrandr-devel libXinerama-devel \
               libXcursor-devel libXi-devel libXdamage-devel libXfixes-devel \
