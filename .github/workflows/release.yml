@@ -126,24 +126,30 @@ jobs:
           python-version: "3.13"
         # arm64 的 runner 也支持 setup-python，不需要系统 python3。
 
-      # deb 是 Architecture: all、rpm 是 BuildArch: noarch —— 内容与架构无关，
-      # 两个架构各产一份只会得到同名同内容的文件；跨架构的真实性交给 install 作业：
-      # 在 arm64 容器里从 tag 重建、安装、跑 --self-check。
+      # 主包现在内置定制 xfreerdp（架构相关），rpm/deb 构建前要先编一份带连接栏
+      # 补丁的 FreeRDP；安装作业在目标发行版容器里从 tag 重建。
       - name: Install distro tooling
         if: matrix.kind != 'python'
         run: |
           sudo apt-get update
+          extra=()
+          if [ "${{ matrix.kind }}" = "rpm" ] || [ "${{ matrix.kind }}" = "deb" ]; then
+            extra=(
+              cmake ninja-build curl patch binutils
+              libx11-dev libxext-dev libxrandr-dev libxinerama-dev libxcursor-dev
+              libxi-dev libxdamage-dev libxfixes-dev libxkbfile-dev libssl-dev
+              zlib1g-dev libkrb5-dev libicu-dev libfuse3-dev libusb-1.0-0-dev
+              libcairo2-dev libpulse-dev
+            )
+          fi
           sudo apt-get install -y --no-install-recommends \
             rpm dpkg-dev desktop-file-utils python3 python3-gi \
-            gir1.2-gtk-4.0 gir1.2-adw-1
+            gir1.2-gtk-4.0 gir1.2-adw-1 "${extra[@]}"
 
       - name: Build deb
         if: matrix.kind == 'deb'
         env:
           VERSION: ${{ needs.verify.outputs.version }}
-          # Architecture: all —— 纯 Python，不许按 runner 架构取名，否则同一份内容
-          # 会以 rdpflow_x.y.z-1_amd64.deb 与 _arm64.deb 两个名字进 Release。
-          ARCH: all
         run: bash build-deb.sh
 
       - name: Build rpm
@@ -175,13 +181,9 @@ jobs:
           set -euo pipefail
           # 依赖走真实仓库解析：这一步同时验证了 Depends 写得对不对。
           sudo apt-get install -y --no-install-recommends ./dist/*.deb
-          # rdpflow 只把定制客户端列进 Recommends（Deb 仓库里没有它），自检找不到
-          # xfreerdp 就非零退出。装发行版客户端当替身，让 freerdp 分支真跑一遍。
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends freerdp3-x11 \
-            || sudo apt-get install -y --no-install-recommends freerdp2-x11
           rdpflow --version
-          rdpflow --self-check
+          rdpflow --self-check | tee /tmp/self-check.json
+          grep -q '"floatbar_stamp": "rdpflow-floatbar-stamp:15"' /tmp/self-check.json
           python3 -c 'import sys; sys.path.insert(0, "/usr/lib"); import rdpflow; print(rdpflow.__version__)'
 
       - name: Self-check the built rpm
@@ -194,11 +196,9 @@ jobs:
             exit 0
           fi
           sudo dnf install -y dist/*.rpm
-          # 同 deb：定制客户端不在仓库里，装发行版 freerdp 当替身，
-          # 否则自检会因为找不到客户端非零退出。
-          sudo dnf install -y freerdp
           rdpflow --version
-          rdpflow --self-check
+          rdpflow --self-check | tee /tmp/self-check.json
+          grep -q '"floatbar_stamp": "rdpflow-floatbar-stamp:15"' /tmp/self-check.json
 
       - name: Install FreeRDP for the portable check
         if: matrix.kind == 'portable'
@@ -575,9 +575,19 @@ jobs:
         run: |
           if command -v apt-get >/dev/null 2>&1; then
             apt-get update
-            apt-get install -y --no-install-recommends dpkg-dev python3 git tar gzip
+            apt-get install -y --no-install-recommends \
+              dpkg-dev python3 git tar gzip cmake ninja-build curl patch binutils \
+              libx11-dev libxext-dev libxrandr-dev libxinerama-dev libxcursor-dev \
+              libxi-dev libxdamage-dev libxfixes-dev libxkbfile-dev libssl-dev \
+              zlib1g-dev libkrb5-dev libicu-dev libfuse3-dev libusb-1.0-0-dev \
+              libcairo2-dev libpulse-dev
           else
-            dnf install -y rpm-build desktop-file-utils python3 tar gzip diffutils git
+            dnf install -y rpm-build desktop-file-utils python3 tar gzip diffutils git \
+              cmake ninja-build curl patch binutils \
+              libX11-devel libXext-devel libXrandr-devel libXinerama-devel \
+              libXcursor-devel libXi-devel libXdamage-devel libXfixes-devel \
+              libxkbfile-devel openssl-devel zlib-devel krb5-devel libicu-devel \
+              fuse3-devel libusbx-devel cairo-devel pulseaudio-libs-devel
           fi
 
       - name: Build package
@@ -598,17 +608,12 @@ jobs:
           else
             dnf install -y dist/*.rpm
           fi
-          # 定制客户端只写在 Recommends 里，仓库里没有它；装发行版 freerdp 当替身，
-          # 让下面的自检有客户端可找（它不参与 Depends）。
-          if [ "${{ matrix.distro }}" = "ubuntu" ]; then
-            apt-get install -y freerdp3-x11 || apt-get install -y freerdp2-x11
-          else
-            dnf install -y freerdp
-          fi
+          # 定制客户端已随主包安装，不再需要发行版 freerdp 替身。
           ${{ matrix.query }}
           test -x /usr/bin/rdpflow
           test -f ${{ matrix.bindir }}/rdpflow/layout.py
           test -f ${{ matrix.bindir }}/rdpflow/runtime.py
+          test -x /opt/freerdp-floatbar/bin/xfreerdp
 
       - name: Installed package answers --version and --self-check
         env:
@@ -616,8 +621,9 @@ jobs:
         run: |
           set -euo pipefail
           rdpflow --version
-          # 自检在这里必须全绿：客户端由上一个步骤的替身包提供。
-          rdpflow --self-check
+          # 自检在这里必须全绿：客户端由主包内置。
+          rdpflow --self-check | tee /tmp/self-check.json
+          grep -q '"floatbar_stamp": "rdpflow-floatbar-stamp:15"' /tmp/self-check.json
           python3 - <<'PY'
           import sys
           sys.path.insert(0, "${{ matrix.bindir }}")
@@ -689,8 +695,8 @@ jobs:
           fence = "`" * 3
           blocks = [
               ("## 安装", ""),
-              ("**Fedora / RHEL（x86_64 / aarch64）**", f"sudo dnf install ./rdpflow-{version}-1.el9.noarch.rpm"),
-              ("**Debian / Ubuntu（amd64 / arm64）**", f"sudo apt install ./rdpflow_{version}-1_all.deb"),
+              ("**Fedora / RHEL（x86_64 / aarch64）**", f"sudo dnf install ./rdpflow-{version}-1.el9.x86_64.rpm"),
+              ("**Debian / Ubuntu（amd64 / arm64）**", f"sudo apt install ./rdpflow_{version}-1_amd64.deb"),
               ("**Flatpak（x86_64 / aarch64）**", f"flatpak install --user ./io.github.rdpflow.RDPFlow-{version}-x86_64.flatpak"),
               ("**AppImage（x86_64 / aarch64，自带 GTK4 与 FreeRDP）**",
                f"chmod +x ./io.github.rdpflow.RDPFlow-{version}-x86_64.AppImage\n"
@@ -769,8 +775,8 @@ jobs:
           fi
           missing=0
           for want in \
-              "rdpflow-${VERSION}-1.el9.noarch.rpm" \
-              "rdpflow_${VERSION}-1_all.deb" \
+              "rdpflow-${VERSION}-1.el9.x86_64.rpm" \
+              "rdpflow_${VERSION}-1_amd64.deb" \
               "io.github.rdpflow.RDPFlow-${VERSION}-x86_64.flatpak" \
               "io.github.rdpflow.RDPFlow-${VERSION}-aarch64.flatpak" \
               "io.github.rdpflow.RDPFlow-${VERSION}-x86_64.AppImage" \

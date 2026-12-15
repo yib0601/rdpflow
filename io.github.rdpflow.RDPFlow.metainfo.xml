@@ -53,6 +53,11 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="0.3.31" date="2026-12-15">
+      <description>
+        <p>The main RPM/DEB packages now bundle the patched custom FreeRDP client (xfreerdp plus libfreerdp3, libfreerdp-client3 and libwinpr3). Installing RDPFlow installs and enables the adaptive connection bar client in one step, with no separate rdpflow-freerdp-floatbar package; the old companion package is obsoleted/replaced to avoid file conflicts. Linux packages are now built per architecture instead of noarch/all.</p>
+      </description>
+    </release>
     <release version="0.3.30" date="2026-12-15">
       <description>
         <p>The connection bar now has a frosted-glass pill look with vector-drawn icons. Buttons and glyphs are rendered with cairo (rounded shapes, outlined text) instead of fixed bitmaps, so they stay crisp on high-DPI displays. Requires rdpflow-freerdp-floatbar &gt;= 3.33.1-15.</p>

@@ -160,25 +160,18 @@ DISPLAY=:99 LD_PRELOAD=/tmp/dpishim.so xfreerdp ... /f    # 修复前 exit 139�
 判据：彩色桌面上能透出模糊后的背景色，桌面在条下变化时 30 ms 内随之变化；圆角边缘
 平滑、点击圆角外不会拖动条；悬停按钮出现半透明圆盘；点图钉后整圆变蓝并保持显示。
 
-## 打包：客户端必须跟主包一起升，且要断言补丁真在里面
-现象：主包已经是 0.3.20，公司机照样 200% 缩放下 `-11`，栈还是
-`XPutImage ← XCreateBitmapFromData ← xf_floatbar_button_event_expose`。
+## 打包：客户端随主包一起装，且要断言补丁真在里面
+定制客户端不再是独立的伴随包：RPM/DEB 主包内置定制 xfreerdp 与三个共享库，
+由 `build-freerdp-floatbar.sh` 从打了 `floatbar.patch` 的 FreeRDP 3.33.1 编出，
+装主包即装好并自动启用。旧伴随包由主包 `Obsoletes` / `Replaces` 替换。
 
-两个根因，各自都能让"修好的版本"变成没修：
-- `Recommends: rdpflow-freerdp-floatbar` 没有版本下限 → dnf 认为机器上已有的
-  `3.33.1-2` 已满足建议，只升主包不升客户端。现态下限 `>= 3.33.1-3`（dev 元包
-  本来就带下限，裸装主包才踩）。
-- `rdpflow-freerdp-floatbar.spec` 的 `%install` 直接从已装的 `/opt` 取件：源码树的
-  补丁改了却没重编 FreeRDP，打出来的包仍是旧二进制，却顶着新构建号。补丁现在在
-  `create_floatbar()` 里带一行 stamp，spec 的 `%check` 装箱前断言它存在。
-
-判据（两台机器都该一致）：
+判据：
 ```bash
-rpm -q rdpflow rdpflow-freerdp-floatbar          # 主包 ≥ 0.3.27，客户端 ≥ 3.33.1-15
+rpm -q rdpflow                                  # 主包（DEB 用 dpkg -s rdpflow）
 strings -a /opt/freerdp-floatbar/bin/xfreerdp | grep rdpflow-floatbar-stamp
 # rdpflow-floatbar-stamp:15
+rdpflow --self-check | grep floatbar_stamp      # "rdpflow-floatbar-stamp:15"
 ldd /opt/freerdp-floatbar/lib64/libfreerdp-client3.so.3 | grep libpulse   # 3.33.1-6 起有
-sha256sum /opt/freerdp-floatbar/bin/xfreerdp     # 与本地验证过的一致
 ```
 客户端日志里同一行带尺寸，可直接判断 dpi 有没有生效：
 `[create_floatbar]: rdpflow-floatbar-stamp:15 bar=1600x60 button=52 dpi=2.00`

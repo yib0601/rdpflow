@@ -190,8 +190,8 @@ AppImage 另走 `scripts/verify-appimage.sh` 在裸容器里验——开发机�
 
 | 形态 | 文件 | 架构 |
 |---|---|---|
-| RPM | `rdpflow-<ver>-1.el9.noarch.rpm` | noarch（纯 Python，x86_64/aarch64 通用） |
-| APT / deb | `rdpflow_<ver>-1_all.deb` | all（同上） |
+| RPM | `rdpflow-<ver>-1.el9.x86_64.rpm` | x86_64（主程序 + 定制 FreeRDP 客户端） |
+| APT / deb | `rdpflow_<ver>-1_amd64.deb` | amd64（同上） |
 | Flatpak | `io.github.rdpflow.RDPFlow-<ver>-<arch>.flatpak` | x86_64 / aarch64 |
 | AppImage | `io.github.rdpflow.RDPFlow-<ver>-<arch>.AppImage` | x86_64 / aarch64，自带 GTK4 与 FreeRDP |
 | 便携包 | `rdpflow-<ver>-linux-<arch>.tar.gz` | x86_64 / arm64 |
@@ -203,13 +203,13 @@ AppImage 另走 `scripts/verify-appimage.sh` 在裸容器里验——开发机�
 ### Fedora / RHEL 系（RPM）
 
 ```bash
-sudo dnf install ./rdpflow-<version>-1.el9.noarch.rpm
+sudo dnf install ./rdpflow-<version>-1.el9.x86_64.rpm
 ```
 
 ### Debian / Ubuntu（apt）
 
 ```bash
-sudo apt install ./rdpflow_<version>-1_all.deb
+sudo apt install ./rdpflow_<version>-1_amd64.deb
 ```
 
 ### Flatpak
@@ -406,15 +406,16 @@ FreeRDP，无显示器也能跑——所以 CI 里每个包装完都用它当验
 
 1. `RDPFLOW_FREERDP`（显式覆盖，只在你确实要绕开自动探测时用）
 2. 随包安装到私有 prefix 的客户端，按 `runtime.FREERDP_PREFIXES` 里的顺序探测：
-   - `/opt/freerdp-floatbar/bin/xfreerdp` ← `rdpflow-freerdp-floatbar` 包
+   - `/opt/freerdp-floatbar/bin/xfreerdp` ← rpm / deb 主包内置的定制客户端
    - `/opt/rdpflow/bin/xfreerdp` ← 预留
 3. `PATH` 里的 `xfreerdp3` → `xfreerdp` → `wfreerdp`（系统包管理器装的）
 
-第 2 步只认真实存在且可执行的文件，没装定制包时完全透明。装了
-`rdpflow-freerdp-floatbar` 后重启 RDPFlow 即生效，无需任何 wrapper 或环境变量。
+rpm 与 deb 主包现在已经把定制 FreeRDP 客户端一起打进去，装一个包即可，
+无需另装 `rdpflow-freerdp-floatbar`（旧的伴随包会被主包替换）。第 2 步只认
+真实存在且可执行的文件，源码运行或其他分发形态仍可退回第 3 步。
 
-Linux 上受支持的客户端只有第 2 步的定制版：系统 `freerdp` 包不再被依赖
-（RPM 里是 `Recommends`），二者并存时永远是定制版生效，装它没有意义。
+Linux 上受支持的客户端是第 2 步的定制版：系统 `freerdp` 包不再被依赖，
+二者并存时永远是定制版生效，装它没有意义。
 
 需要强制绕开自动探测时：
 

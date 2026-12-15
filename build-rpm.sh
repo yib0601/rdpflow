@@ -26,6 +26,17 @@ dist_dir="$project_dir/dist"
 topdir="$dist_dir/rpmbuild"
 sources_dir="$topdir/SOURCES"
 archive="rdpflow-${version}.tar.gz"
+arch="$(rpm --eval '%{_arch}')"
+# 定制 FreeRDP 客户端和主程序一起进同一个 RPM：默认先编出一份暂存前缀，
+# FREERDP_STAGE 可复用已经编好的前缀（CI 里由构建步骤传入）。
+freerdp_stage="${FREERDP_STAGE:-$dist_dir/freerdp-floatbar-$arch}"
+if [ -z "${FREERDP_STAGE:-}" ]; then
+    bash "$project_dir/build-freerdp-floatbar.sh" "$freerdp_stage"
+fi
+if [ ! -x "$freerdp_stage/bin/xfreerdp" ]; then
+    printf '找不到定制 FreeRDP 客户端：%s/bin/xfreerdp\n' "$freerdp_stage" >&2
+    exit 1
+fi
 
 if ! command -v rpmbuild >/dev/null 2>&1; then
     printf '缺少 rpmbuild：Fedora 用 sudo dnf install rpm-build，Debian/Ubuntu 用 sudo apt install rpm\n' >&2
@@ -68,6 +79,7 @@ rpmbuild_args=(
     --define "_build_id_links none"
     --define "version $version"
     --define "build_release $release"
+    --define "freerdp_prefix $freerdp_stage"
 )
 if [ -n "$dist_tag" ]; then
     rpmbuild_args+=(--define "dist .$dist_tag")
@@ -88,7 +100,7 @@ fi
 # 精确文件名同时挡住了「dist tag 不同但 release 相同」的历史包。
 rpmbuild "${rpmbuild_args[@]}"
 
-final_name="rdpflow-${version}-${release}${dist_tag:+.${dist_tag}}.noarch.rpm"
+final_name="rdpflow-${version}-${release}${dist_tag:+.${dist_tag}}.${arch}.rpm"
 built_rpm_path="$(find "$dist_dir/rpm" -type f -name "$final_name" | head -n 1)"
 if [ -z "$built_rpm_path" ] || [ ! -f "$built_rpm_path" ]; then
     printf 'RPM 构建完成，但未找到输出文件（期望 %s）\n' "$final_name" >&2

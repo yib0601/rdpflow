@@ -2,11 +2,14 @@
 # 留在 files 列表里，被 "File must begin with /" 拒掉（CI 的 ubuntu runner 实测）。
 # 缺的时候就地补成应用商店约定路径；已有定义时下面这行是空操作，Fedora 上仍用原值。
 %{!?_metainfodir:%global _metainfodir %{_datadir}/metainfo}
+# 内置的定制 xfreerdp 是预编译产物，不产 debuginfo/debugsource 子包：
+# Fedora 的 find-debuginfo 会为它生成空的 debugsourcefiles.list 并让构建失败。
+%global debug_package %{nil}
 
 Name:           rdpflow
 # 版本号可被 build-rpm.sh 的 --define "version <v>" 覆盖；未传时用这里的默认值。
 # 写死会导致「源码已经 0.3.20、打出来的包还是 0.3.17」，装完行为与源码不符。
-Version:        %{!?version:0.3.30}%{?version}
+Version:        %{!?version:0.3.31}%{?version}
 # 构建号由 build-rpm.sh 通过 --define build_release=<n> 传入（RELEASE 环境变量），
 # 未传时回到 1。用自定义宏名而不是 rpm 内建的 release 宏：后者被 --define 时
 # 直接报「宏中存在空内容」，构建中断。
@@ -14,10 +17,15 @@ Version:        %{!?version:0.3.30}%{?version}
 Release:        %{!?build_release:1}%{?build_release}%{?dist}
 Summary:        Native Linux RDP connection workspace
 
+# 定制 FreeRDP 客户端的构建输出（bin/ 与 lib64/），由 build-freerdp-floatbar.sh
+# 生成后通过 --define "freerdp_prefix <目录>" 传入；未传时沿用已安装的 /opt 前缀。
+%{!?freerdp_prefix:%global freerdp_prefix /opt/freerdp-floatbar}
+%global floatbar_version 3.33.1-15
+
 License:        GPL-3.0-or-later
 URL:            https://github.com/yib0601/rdpflow
 Source0:        %{name}-%{version}.tar.gz
-BuildArch:      noarch
+# 主包内置定制 xfreerdp 与它的三个库，因此按目标架构构建，不再是 noarch。
 
 # 只有 desktop-file-utils 是构建期真的要用的（%install 里跑 desktop-file-validate）。
 # appstreamcli 只在 %post 里尽力刷新缓存，缺了静默跳过，不该进 BuildRequires。
@@ -28,13 +36,10 @@ Requires:       python3-gobject
 Requires:       gtk4
 Requires:       libadwaita
 Requires:       libsecret
-# 不再硬依赖发行版的 freerdp：唯一受支持的客户端是 rdpflow-freerdp-floatbar
-# 装进 /opt/freerdp-floatbar 的定制版（浅色自适应连接栏）。留着 Requires 会让
-# 系统原版 freerdp 永远卸不掉，而它正是"连接栏还是蓝色小框"的来源。
-# 定制客户端由 rdpflow-dev 元包拉入；裸装 rdpflow 时仅作建议提示。
-# 下限必须是带 2x DPI 修复的构建：不带下限时 dnf 认为已有的旧客户端已满足建议，
-# 只升 rdpflow 不升客户端，200% 缩放下还是一连就段错误。
-Recommends:     rdpflow-freerdp-floatbar >= 3.33.1-15
+# 定制客户端随主包安装，不再依赖单独的伴随包；旧伴随包由本包替换掉，
+# 否则两个包会同时拥有 /opt/freerdp-floatbar 下的同一批文件。
+Provides:       rdpflow-freerdp-floatbar = %{floatbar_version}
+Obsoletes:      rdpflow-freerdp-floatbar <= %{floatbar_version}
 Requires:       hicolor-icon-theme
 # PyGObject 在 import Gtk 时要 cairo-1.0.typelib，gtk4 并不把它当硬依赖拉进来
 # （实测 fedora:44 上装完 gtk4 + python3-gobject 仍报
@@ -100,8 +105,25 @@ install -d %{buildroot}%{_metainfodir}
 install -m 0644 io.github.rdpflow.RDPFlow.metainfo.xml \
     %{buildroot}%{_metainfodir}/io.github.rdpflow.RDPFlow.metainfo.xml
 
+# 定制 FreeRDP 客户端与主程序同包安装：/opt/freerdp-floatbar 下的二进制和
+# 三个共享库由 build-freerdp-floatbar.sh 预编译好，find_freerdp() 自动优先选它。
+install -d %{buildroot}/opt/freerdp-floatbar/bin %{buildroot}/opt/freerdp-floatbar/lib64
+install -m 0755 %{freerdp_prefix}/bin/xfreerdp \
+    %{buildroot}/opt/freerdp-floatbar/bin/xfreerdp
+for lib in libfreerdp3.so.3 libfreerdp3.so.3.33.1 \
+           libfreerdp-client3.so.3 libfreerdp-client3.so.3.33.1 \
+           libwinpr3.so.3 libwinpr3.so.3.33.1; do
+    install -m 0755 "%{freerdp_prefix}/lib64/$lib" \
+        "%{buildroot}/opt/freerdp-floatbar/lib64/$lib"
+done
+
 %check
 python3 -m unittest discover -s tests -p 'test_*.py' -v
+# 装箱前确认二进制确实带当前补丁的构建标记，防止旧二进制冒名顶替。
+strings -a %{buildroot}/opt/freerdp-floatbar/bin/xfreerdp | grep -Fq 'rdpflow-floatbar-stamp:15' || {
+    echo 'ERROR: 内置 xfreerdp 不含 rdpflow-floatbar-stamp:15，先重编定制客户端' >&2
+    exit 1
+}
 # 自检只读环境、不开窗口，能在 %check 里跑：比装完才发现缺 typelib 便宜得多。
 python3 -m rdpflow --version
 
@@ -129,8 +151,22 @@ fi
 %{_datadir}/applications/io.github.rdpflow.RDPFlow.desktop
 %{_datadir}/icons/hicolor/scalable/apps/io.github.rdpflow.RDPFlow.svg
 %{_metainfodir}/io.github.rdpflow.RDPFlow.metainfo.xml
+/opt/freerdp-floatbar/bin/xfreerdp
+/opt/freerdp-floatbar/lib64/libfreerdp3.so.3
+/opt/freerdp-floatbar/lib64/libfreerdp3.so.3.33.1
+/opt/freerdp-floatbar/lib64/libfreerdp-client3.so.3
+/opt/freerdp-floatbar/lib64/libfreerdp-client3.so.3.33.1
+/opt/freerdp-floatbar/lib64/libwinpr3.so.3
+/opt/freerdp-floatbar/lib64/libwinpr3.so.3.33.1
 
 %changelog
+* Tue Dec 15 2026 RDPFlow contributors <yib0601@qq.com> - 0.3.31-1
+- Bundle the patched custom FreeRDP client (xfreerdp plus libfreerdp3,
+  libfreerdp-client3, libwinpr3) into the main RPM/DEB. Installing the main
+  package now installs and enables the adaptive connection bar client without a
+  separate rdpflow-freerdp-floatbar package; the old companion package is
+  obsoleted/replaced to avoid file conflicts. Packages are now arch-specific.
+
 * Mon Dec 15 2026 RDPFlow contributors <yib0601@qq.com> - 0.3.30-1
 - Frosted-glass pill connection bar with vector-drawn icons: buttons and glyphs are
   rendered with cairo instead of fixed bitmaps, staying crisp at high DPI.

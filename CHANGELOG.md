@@ -5,6 +5,17 @@
 
 ## [Unreleased]
 
+## [0.3.31] - 2026-12-15
+
+### Changed
+
+- **Linux 主包内置定制 FreeRDP 客户端**：RPM/DEB 现在自带打了连接栏补丁的
+  `xfreerdp` 与 `libfreerdp3` / `libfreerdp-client3` / `libwinpr3`，装主包就
+  一起装好并自动启用，不再依赖单独的 `rdpflow-freerdp-floatbar` 包。旧伴随包由
+  主包 `Obsoletes` / `Replaces` 替换，避免文件冲突。新增
+  `build-freerdp-floatbar.sh` 作为单一构建入口，release 与 CI 会先编译补丁版
+  FreeRDP 再打包。RPM 从 `noarch`、DEB 从 `all` 改为按架构构建与命名。
+
 ## [0.3.30] - 2026-12-15
 
 ### Changed

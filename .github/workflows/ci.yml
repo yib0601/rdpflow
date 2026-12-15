@@ -218,7 +218,11 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            rpm dpkg-dev desktop-file-utils python3
+            rpm dpkg-dev desktop-file-utils python3 curl patch binutils \
+            cmake ninja-build libx11-dev libxext-dev libxrandr-dev libxinerama-dev \
+            libxcursor-dev libxi-dev libxdamage-dev libxfixes-dev libxkbfile-dev \
+            libssl-dev zlib1g-dev libkrb5-dev libicu-dev libfuse3-dev \
+            libusb-1.0-0-dev libcairo2-dev libpulse-dev
 
       - name: Build ${{ matrix.kind }} package
         run: |
@@ -266,13 +270,10 @@ jobs:
           apt-get update
           cd /tmp/pkg
           apt-get install -y --no-install-recommends ./*.deb
-          # rdpflow 只把定制客户端放进 Recommends（系统 freerdp 正是"连接栏还是蓝色小框"
-          # 的来源），容器里装不到它，`--self-check` 的 freerdp 一项就会红。这里装发行版
-          # 的 xfreerdp3 当替身，让自检的 freerdp 分支真的被走一遍；它不在 Depends 里。
-          apt-get install -y --no-install-recommends freerdp3-x11 \
-            || apt-get install -y --no-install-recommends freerdp2-x11
+          # 定制客户端随主包安装，不再需要发行版 freerdp 替身。
           dpkg -s rdpflow | grep -E '^(Status|Version):'
           test -x /usr/bin/rdpflow
+          test -x /opt/freerdp-floatbar/bin/xfreerdp
           test -f /usr/lib/rdpflow/layout.py
           test -f /usr/share/applications/io.github.rdpflow.RDPFlow.desktop
           test -f /usr/share/icons/hicolor/scalable/apps/io.github.rdpflow.RDPFlow.svg
@@ -322,11 +323,10 @@ jobs:
         run: |
           dnf install -y desktop-file-utils
           dnf install -y /tmp/pkg/*.rpm
-          # 同上：定制客户端不在仓库里，装发行版 freerdp（提供 xfreerdp）当替身，
-          # 否则 `--self-check` 会因为找不到客户端直接非零退出。
-          dnf install -y freerdp
+          # 定制客户端随主包安装。
           rpm -q rdpflow
           test -x /usr/bin/rdpflow
+          test -x /opt/freerdp-floatbar/bin/xfreerdp
           test -f /usr/libexec/rdpflow/layout.py
           desktop-file-validate /usr/share/applications/io.github.rdpflow.RDPFlow.desktop
 

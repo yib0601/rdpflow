@@ -5,8 +5,9 @@
 # Environment:
 #   VERSION     override the version read from rdpflow/__init__.py
 #   REVISION    Debian revision (default 1)
-#   ARCH        package architecture (default all — pure Python)
+#   ARCH        package architecture (default: dpkg --print-architecture)
 #   MAINTAINER  override the maintainer field
+#   FREERDP_STAGE  reuse a prebuilt custom FreeRDP prefix (bin/, lib64/)
 set -euo pipefail
 
 project_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -14,11 +15,20 @@ cd "$project_dir"
 
 version="${VERSION:-$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import rdpflow; print(rdpflow.__version__)' "$project_dir")}"
 revision="${REVISION:-1}"
-arch="${ARCH:-all}"
+arch="${ARCH:-$(dpkg --print-architecture 2>/dev/null || echo amd64)}"
 maintainer="${MAINTAINER:-RDPFlow contributors <yib0601@qq.com>}"
 dist_dir="$project_dir/dist"
 pkg_root="$dist_dir/deb/rdpflow_${version}-${revision}_${arch}"
 staging="$pkg_root/DEBIAN"
+# 定制 FreeRDP 客户端随主包一起装，来源与 RPM 相同：默认先编到暂存前缀。
+freerdp_stage="${FREERDP_STAGE:-$dist_dir/freerdp-floatbar-$arch}"
+if [ -z "${FREERDP_STAGE:-}" ]; then
+    bash "$project_dir/build-freerdp-floatbar.sh" "$freerdp_stage"
+fi
+if [ ! -x "$freerdp_stage/bin/xfreerdp" ]; then
+    printf '找不到定制 FreeRDP 客户端：%s/bin/xfreerdp\n' "$freerdp_stage" >&2
+    exit 1
+fi
 
 if ! command -v dpkg-deb >/dev/null 2>&1; then
     printf '缺少 dpkg-deb：Debian/Ubuntu 装 dpkg-dev，Fedora 装 sudo dnf install dpkg\n' >&2
@@ -71,8 +81,41 @@ chmod 0644 "$appdir/io.github.rdpflow.RDPFlow.desktop"
 install -m 0644 rdpflow/assets/rdpflow.svg \
     "$icondir/io.github.rdpflow.RDPFlow.svg"
 
+# 定制 FreeRDP 客户端与主程序同包安装：/opt/freerdp-floatbar 下的二进制与库。
+install -d "$pkg_root/opt/freerdp-floatbar/bin" "$pkg_root/opt/freerdp-floatbar/lib64"
+install -m 0755 "$freerdp_stage/bin/xfreerdp" \
+    "$pkg_root/opt/freerdp-floatbar/bin/xfreerdp"
+for lib in libfreerdp3.so.3 libfreerdp3.so.3.33.1 \
+           libfreerdp-client3.so.3 libfreerdp-client3.so.3.33.1 \
+           libwinpr3.so.3 libwinpr3.so.3.33.1; do
+    install -m 0755 "$freerdp_stage/lib64/$lib" \
+        "$pkg_root/opt/freerdp-floatbar/lib64/$lib"
+done
+
 # ---- control metadata --------------------------------------------------------
 installed_size="$(du -sk --exclude=DEBIAN "$pkg_root" | cut -f1)"
+# 让 dpkg 从二进制与自带库里算运行时库依赖；构建机没装 dpkg-shlibdeps 时留空，
+# 仍可安装（只是依赖由用户环境提供）。
+shlib_deps=""
+if command -v dpkg-shlibdeps >/dev/null 2>&1; then
+    shlib_dir="$(mktemp -d)"
+    mkdir -p "$shlib_dir/debian"
+    cat > "$shlib_dir/debian/control" <<EOF
+Source: rdpflow
+Section: net
+Priority: optional
+Maintainer: ${maintainer}
+Standards-Version: 4.6.0
+
+Package: rdpflow
+Architecture: ${arch}
+EOF
+    shlib_deps="$(cd "$shlib_dir" && dpkg-shlibdeps -O \
+        "$pkg_root/opt/freerdp-floatbar/bin/xfreerdp" \
+        "$pkg_root"/opt/freerdp-floatbar/lib64/lib*.so.* 2>/dev/null \
+        | sed -n 's/^shlibs:Depends=//p')"
+    rm -rf "$shlib_dir"
+fi
 
 cat > "$staging/control" <<EOF
 Package: rdpflow
@@ -80,8 +123,11 @@ Version: ${version}-${revision}
 Architecture: ${arch}
 Maintainer: ${maintainer}
 Installed-Size: ${installed_size}
-Depends: python3 (>= 3.10), python3-gi, gir1.2-gtk-4.0, gir1.2-adw-1, libsecret-1-0
-Recommends: gnome-keyring, rdpflow-freerdp-floatbar
+Depends: python3 (>= 3.10), python3-gi, gir1.2-gtk-4.0, gir1.2-adw-1, libsecret-1-0${shlib_deps:+, $shlib_deps}
+Recommends: gnome-keyring
+Replaces: rdpflow-freerdp-floatbar
+Conflicts: rdpflow-freerdp-floatbar
+Provides: rdpflow-freerdp-floatbar
 Section: net
 Priority: optional
 Homepage: https://github.com/yib0601/rdpflow
