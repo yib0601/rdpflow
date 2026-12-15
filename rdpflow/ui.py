@@ -328,21 +328,6 @@ class RDPFlowWindow(Adw.ApplicationWindow):
 
         hero = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16)
         hero.add_css_class("hero-card")
-        eyebrow = Gtk.Label(label="YOUR REMOTE WORKSPACE")
-        eyebrow.set_xalign(0)
-        eyebrow.add_css_class("eyebrow")
-        hero.append(eyebrow)
-        title = Gtk.Label(label=_("远程桌面，少一点折腾。"))
-        title.set_xalign(0)
-        title.add_css_class("dashboard-title")
-        hero.append(title)
-        subtitle = Gtk.Label(
-            label=_("保存常用连接，选择合适的画面预设；出问题时，直接看到失败原因。"),
-            xalign=0,
-        )
-        subtitle.add_css_class("muted")
-        subtitle.set_wrap(True)
-        hero.append(subtitle)
 
         quick_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
         quick_box.set_margin_top(6)

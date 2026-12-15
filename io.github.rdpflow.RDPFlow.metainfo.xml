@@ -53,6 +53,14 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="0.3.30" date="2026-12-15">
+      <description>
+        <p>The connection bar now has a frosted-glass pill look with vector-drawn icons. Buttons and glyphs are rendered with cairo (rounded shapes, outlined text) instead of fixed bitmaps, so they stay crisp on high-DPI displays. Requires rdpflow-freerdp-floatbar &gt;= 3.33.1-15.</p>
+        <p>Fixed a segfault on 2x DPI and garbled connection-bar icons. The built-in xbm icons are 24x24, but XCreateBitmapFromData reads as many bytes as the requested size, so scaling them up read past the mapped data and crashed. Icons are now scaled into a correctly sized heap buffer before being handed to Xlib.</p>
+        <p>Fixed "package not verified: no signature" when updating on Fedora. The updater ran rpm -Uvh inline, and rpm 6 rejects unsigned packages by default. It now probes for a signature and only adds --nosignature when there is genuinely none to verify.</p>
+        <p>The start page no longer shows the promotional eyebrow, title and subtitle block; only the connection entries remain.</p>
+      </description>
+    </release>
     <release version="0.3.29" date="2026-12-10">
       <description>
         <p>The reconnect notice is now part of the session window instead of a separate 420x90 window at the root origin. While FreeRDP retries, the client thread cannot process session input, so a root-level notice could be covered by any other window and the frozen session looked like a hard hang. The notice is now a centered child of the session window, moves and closes with it, scales with the display DPI, and shows the attempt counter plus a cancel hint.</p>

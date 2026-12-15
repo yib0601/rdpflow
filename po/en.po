@@ -135,10 +135,6 @@ msgstr "Save as a saved connection"
 msgid "保存为新的全局默认"
 msgstr "Save as the new global default"
 
-#: rdpflow/ui.py:288
-msgid "保存常用连接，选择合适的画面预设；出问题时，直接看到失败原因。"
-msgstr "Save the connections you use, pick a display preset, and see the real reason when a session fails."
-
 #: rdpflow/ui.py:847
 msgid "保存连接失败：{error}"
 msgstr "Could not save the connection: {error}"
@@ -707,10 +703,6 @@ msgstr "Remote desktop scaling"
 #: rdpflow/ui.py:975
 msgid "远程桌面缩放：{scale}%"
 msgstr "Remote desktop scaling: {scale}%"
-
-#: rdpflow/ui.py:283
-msgid "远程桌面，少一点折腾。"
-msgstr "Remote desktop, minus the fuss."
 
 #: rdpflow/dialogs.py:278
 #: rdpflow/dialogs.py:354

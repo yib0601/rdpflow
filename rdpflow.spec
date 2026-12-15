@@ -6,7 +6,7 @@
 Name:           rdpflow
 # 版本号可被 build-rpm.sh 的 --define "version <v>" 覆盖；未传时用这里的默认值。
 # 写死会导致「源码已经 0.3.20、打出来的包还是 0.3.17」，装完行为与源码不符。
-Version:        %{!?version:0.3.29}%{?version}
+Version:        %{!?version:0.3.30}%{?version}
 # 构建号由 build-rpm.sh 通过 --define build_release=<n> 传入（RELEASE 环境变量），
 # 未传时回到 1。用自定义宏名而不是 rpm 内建的 release 宏：后者被 --define 时
 # 直接报「宏中存在空内容」，构建中断。
@@ -131,6 +131,17 @@ fi
 %{_metainfodir}/io.github.rdpflow.RDPFlow.metainfo.xml
 
 %changelog
+* Mon Dec 15 2026 RDPFlow contributors <yib0601@qq.com> - 0.3.30-1
+- Frosted-glass pill connection bar with vector-drawn icons: buttons and glyphs are
+  rendered with cairo instead of fixed bitmaps, staying crisp at high DPI.
+- Fix a 2x DPI segfault and garbled connection-bar icons: the built-in 24x24 xbm
+  icons were read past their mapped buffer when scaled up; icons are now scaled
+  into a correctly sized heap buffer before being handed to Xlib.
+- Fix "package not verified: no signature" on Fedora updates: rpm 6 rejects
+  unsigned packages by default, so the updater now probes for a signature and
+  only passes --nosignature when there is genuinely none to verify.
+- Remove the promotional eyebrow/title/subtitle block from the start page.
+  Requires rdpflow-freerdp-floatbar >= 3.33.1-15.
 * Wed Dec 10 2026 RDPFlow contributors <yib0601@qq.com> - 0.3.29-1
 - Keep the reconnect notice attached to the session: FreeRDP used to open a bare
   420x90 root window at 0,0 while the client thread was blocked retrying, so any
