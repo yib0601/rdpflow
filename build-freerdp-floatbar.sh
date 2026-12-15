@@ -59,7 +59,8 @@ cmake -S "$source_dir" -B "$build_dir" -G Ninja \
     -DBUILD_TESTING=OFF -DWITH_CUPS=OFF -DWITH_PCSC=OFF -DWITH_JPEG=OFF \
     -DWITH_WAYLAND=OFF -DWITH_GTK=OFF -DWITH_DSP_FFMPEG=OFF \
     -DWITH_VIDEO_FFMPEG=OFF -DWITH_FFMPEG=OFF -DWITH_OPENH264=OFF \
-    -DWITH_AOM=OFF -DWITH_SWSCALE=OFF -DWITH_CAIRO=ON -DWITH_PULSE=ON -DWITH_OSS=ON
+    -DWITH_AOM=OFF -DWITH_SWSCALE=OFF -DWITH_CAIRO=ON -DWITH_PULSE=ON -DWITH_OSS=ON \
+    -DWITH_UNICODE_BUILTIN=ON -DWITH_FUSE=OFF -DWITH_TIMEZONE_ICU=OFF
 # 构建全部目标：cmake --install 还会装 winpr-tools 等辅助库，只编 xfreerdp
 # 目标会让 install 因为缺少 libwinpr-tools3.so 失败。
 cmake --build "$build_dir" -j "$(nproc)"

@@ -1,5 +1,5 @@
 Name:           rdpflow-dev
-Version:        %{!?version:0.3.31}%{?version}
+Version:        %{!?version:0.3.32}%{?version}
 Release:        1%{?dist}
 Summary:        RDPFlow dev meta-package (light flat adaptive floatbar)
 License:        GPL-3.0-or-later

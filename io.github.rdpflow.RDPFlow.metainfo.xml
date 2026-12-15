@@ -53,6 +53,11 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="0.3.32" date="2026-12-15">
+      <description>
+        <p>Fixed the dependency-resolution failure that prevented the 0.3.31 RPM from installing on Fedora/el9. The bundled xfreerdp was built on Ubuntu 24.04 with FUSE clipboard file copy and system ICU enabled, so libfreerdp-client3 required libfuse3.so.3 and libwinpr3 required libicuuc.so.74, neither of which exists on the target systems. The bundled client now disables FUSE and uses the built-in Unicode conversion, dropping both version-sensitive dependencies.</p>
+      </description>
+    </release>
     <release version="0.3.31" date="2026-12-15">
       <description>
         <p>The main RPM/DEB packages now bundle the patched custom FreeRDP client (xfreerdp plus libfreerdp3, libfreerdp-client3 and libwinpr3). Installing RDPFlow installs and enables the adaptive connection bar client in one step, with no separate rdpflow-freerdp-floatbar package; the old companion package is obsoleted/replaced to avoid file conflicts. Linux packages are now built per architecture instead of noarch/all.</p>

@@ -5,6 +5,19 @@
 
 ## [Unreleased]
 
+## [0.3.32] - 2026-12-15
+
+### Fixed
+
+- **0.3.31 的 RPM 在 Fedora/el9 上「依赖检测失败」装不上**：主包内置的定制
+  `xfreerdp` 是在 Ubuntu 24.04 上编译的，默认打开了 FUSE 剪贴板文件复制与
+  系统 ICU 字符转换，于是 `libfreerdp-client3` 依赖 `libfuse3.so.3`、
+  `libwinpr3` 依赖 `libicuuc.so.74()`（Ubuntu 24.04 的 ICU 74）。目标系统没有
+  这些 soname，dnf 直接拒绝安装。现在编译内置客户端时显式关闭
+  `WITH_FUSE`、改用内置 Unicode 转换（`WITH_UNICODE_BUILTIN=ON`）并关掉
+  `WITH_TIMEZONE_ICU`，这两个版本敏感依赖从二进制里消失，RPM/DEB 的依赖
+  只剩各发行版都有的通用库。
+
 ## [0.3.31] - 2026-12-15
 
 ### Changed
