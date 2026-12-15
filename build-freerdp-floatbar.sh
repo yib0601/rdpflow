@@ -71,7 +71,10 @@ installed="$install_root/opt/freerdp-floatbar"
 
 # 和 spec 的 %check 同一个判据：包装进去的二进制必须带当前构建标记，
 # 防止缓存树里的旧二进制顶着一个新版本号出门。
-if ! strings -a "$installed/bin/xfreerdp" | grep -Fq "$stamp"; then
+# 注意别用 grep -q：它一匹配到就退出，strings 继续写会吃 SIGPIPE 返回非零，
+# 在 set -o pipefail 下整个管道失败，明明有 stamp 也会被误判成缺失（容器里
+# stamp 靠前时必现，本地靠后时侥幸不触发）。让 grep 读完整段输出即可。
+if ! strings -a "$installed/bin/xfreerdp" | grep -F "$stamp" >/dev/null; then
     printf 'ERROR: %s/bin/xfreerdp 不含 %s，补丁没编进二进制\n' "$installed" "$stamp" >&2
     exit 1
 fi

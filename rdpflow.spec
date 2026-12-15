@@ -120,7 +120,7 @@ done
 %check
 python3 -m unittest discover -s tests -p 'test_*.py' -v
 # 装箱前确认二进制确实带当前补丁的构建标记，防止旧二进制冒名顶替。
-strings -a %{buildroot}/opt/freerdp-floatbar/bin/xfreerdp | grep -Fq 'rdpflow-floatbar-stamp:15' || {
+strings -a %{buildroot}/opt/freerdp-floatbar/bin/xfreerdp | grep -F 'rdpflow-floatbar-stamp:15' >/dev/null || {
     echo 'ERROR: 内置 xfreerdp 不含 rdpflow-floatbar-stamp:15，先重编定制客户端' >&2
     exit 1
 }
