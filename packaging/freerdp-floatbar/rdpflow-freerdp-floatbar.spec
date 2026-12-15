@@ -1,6 +1,6 @@
 Name:           rdpflow-freerdp-floatbar
 Version:        3.33.1
-Release:        14%{?dist}
+Release:        15%{?dist}
 Summary:        Custom FreeRDP X11 client with light flat oversized floatbar for RDPFlow
 License:        Apache-2.0
 URL:            https://github.com/FreeRDP/FreeRDP
@@ -8,7 +8,8 @@ BuildArch:      x86_64
 
 %description
 Custom-built xfreerdp 3.33.1 with patched X11 floatbar:
-- light flat colors (#F5F7FA bg, #202530 text)
+- frosted-glass pill: the remote desktop behind the bar is sampled, blurred and
+  tinted with translucent white; anti-aliased rounded corners over real pixels
 - adaptive width: clamp(session_width - 2*120, 320, 800) logical px
 - adaptive height: 3.8% of bar width, clamped to 30..36 logical px
 - all metrics and the title font scale with Xft.dpi (dpi_scale = dpi/96)
@@ -32,8 +33,8 @@ done
 # 这个包的 %%install 直接从已装好的 /opt 取件：只要 /opt 里还是上次没重编的
 # 二进制，打出来的包就会顶着新构建号发旧代码（公司机 3.33.1-2 就是这么漏的）。
 # 补丁在 create_floatbar() 里打了一行 stamp，装箱前先确认它真的在。
-strings -a %{buildroot}/opt/freerdp-floatbar/bin/xfreerdp | grep -q 'rdpflow-floatbar-stamp:14' || {
-  echo 'ERROR: /opt/freerdp-floatbar/bin/xfreerdp 不含 floatbar stamp 14，先在源码树里重编再打包' >&2
+strings -a %{buildroot}/opt/freerdp-floatbar/bin/xfreerdp | grep -q 'rdpflow-floatbar-stamp:15' || {
+  echo 'ERROR: /opt/freerdp-floatbar/bin/xfreerdp 不含 floatbar stamp 15，先在源码树里重编再打包' >&2
   exit 1
 }
 
@@ -47,6 +48,22 @@ strings -a %{buildroot}/opt/freerdp-floatbar/bin/xfreerdp | grep -q 'rdpflow-flo
 /opt/freerdp-floatbar/lib64/libwinpr3.so.3.33.1
 
 %changelog
+* Tue Dec 15 2026 RDPFlow contributors <yib0601@qq.com> - 3.33.1-15
+- Give the connection bar a frosted-glass material: sample the remote desktop
+  pixels behind the bar from the offscreen primary pixmap, blur them (separable
+  box blur, twice) and tint them with translucent white plus a specular sheen,
+  rim highlight and bottom shade. The glass refreshes when the client paints a
+  region under the bar, throttled to ~30 ms.
+- Paint the bar at 2x into an image surface and downscale with CAIRO_FILTER_GOOD,
+  and render the title with gray antialiasing + slight hinting: the 1x raster
+  text and thin icon strokes were what read as grainy.
+- Draw the four buttons into the bar's single cairo surface (no child windows):
+  the glass and translucent hover discs need one continuous surface. Hover and
+  click are hit-tested by coordinates; the bar window is rectangular with the
+  pill as ShapeInput, so the rounded corners are anti-aliased into the real
+  desktop pixels while clicks outside the pill still pass through.
+- Refresh the glass when the bar slides or is dragged.
+- Bump the build stamp to rdpflow-floatbar-stamp:15 and assert it in %check.
 * Tue Dec 15 2026 RDPFlow contributors <yib0601@qq.com> - 3.33.1-14
 - Redraw the connection bar with cairo instead of X core primitives: a rounded
   pill (height/2 corners) with a hairline border and soft top highlight, vector

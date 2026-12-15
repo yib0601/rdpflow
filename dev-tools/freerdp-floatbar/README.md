@@ -130,27 +130,35 @@ DISPLAY=:99 LD_PRELOAD=/tmp/dpishim.so xfreerdp ... /f    # 修复前 exit 139�
 现态：窗口 picture 用 `ClipByChildren`（离屏 primary 仍是 `IncludeInferiors`，它没有
 子窗口，不受影响）。代价是父窗口绘制多一层子窗口裁剪，面积只有条那么大。
 
-## 视觉：cairo 重绘（圆角胶囊 + 矢量图标 + 轮廓字体）
-旧的连接栏用 X core 原语画：梯形底 + 1px 线框，图标是 24×24 的 xbm 点阵（放大量后
-台阶明显），标题走 core X 字体（`Sans` 在没有 Xft 的路径下只能落到 `fixed` 12px 点阵，
-中文发虚）。2x DPI 下这三样都是硬伤。
+## 视觉：磨砂玻璃胶囊（模糊真实桌面 + 矢量图标 + 抗锯齿标题）
+早先的条用 X core 原语（梯形底 + 1px 线框 + 24×24 xbm 点阵图标 + core X 字体），
+接着改成 cairo 纯色胶囊；到 1x 96 dpi 屏幕上，平涂底、细笔画和小字号仍显得颗粒重。
 
-现态（`xf_floatbar_draw_surface` / `xf_floatbar_button_event_expose`）：
-- 背景：整条按 `height/2` 圆角做胶囊，1px 边框 `#CED7E5` + 顶部 1.5px 白色高光
-- 图标：cairo 矢量（圆头线帽），锁头/关闭/最小化/还原全部重画；悬停画圆形浅底
-  `#E6ECF5`、按下 `#D6E0EE`、图钉固定态 `#3584E4` 蓝底白图标
-- 标题：`cairo_select_font_face("Sans")` + toy API，按 `cairo_text_extents` 真宽居中，
-  超出可用宽度自动缩字号（不会压到按钮）
-- 布局对称：图钉在左（`FLOATBAR_BUTTON_PAD` 8 逻辑像素），关闭/还原/最小化在右，
-  按钮 26 逻辑像素、间距 2
-- shape 掩码：cairo 直接画进 1-bit X bitmap 时会把任意覆盖率算成不透明（圆角变直角），
-  所以先画到 A8 image surface，按 `>=128` 二值化再 `XCreateBitmapFromData`
-- 新增构建依赖：`cairo-xlib`（CMake 里 `find_package(Cairo REQUIRED)` +
+现态是磨砂玻璃材质（`xf_floatbar_draw_surface`）：
+- 背景：按 bar 窗口坐标从 `xfc->primary`（离屏远程桌面）采样，两遍可分离盒式模糊
+  后叠半透明白 tint（0.78→0.58 垂直渐变）+ 顶部高光渐隐 + 底部压暗，透出模糊的桌面。
+  仅在 `SmartSizing` / `MultiTouchGestures` 打开时采样（此时 gfx 先写 primary 再
+  `xf_draw_screen`）；两者都关时退回纯色 `#F8FAFD`。
+- 刷新：`xf_client.c` 的 `xf_draw_screen_scaled` / `xf_draw_screen_` 画完调用
+  `xf_floatbar_notify_paint()`；与条矩形相交则置 dirty，主循环按约 30ms 节流重画
+  （动画帧不节流）。primary 还没就绪时同样画纯色回退。
+- 抗锯齿：整条先画到 2× ARGB32 image surface，再用 `CAIRO_FILTER_GOOD` 缩到窗口；
+  标题用 `CAIRO_ANTIALIAS_GRAY` + `CAIRO_HINT_STYLE_SLIGHT` + 关闭 hint metrics，
+  并加 0.8px 白色字底阴影。图标是 cairo 矢量（圆头线帽、1.5–1.7 线宽）。
+- 圆角：窗口的 `ShapeBounding` 为整矩形（圆角外先画真实桌面原始像素），用 cairo
+  clip 画抗锯齿圆角；`ShapeInput` 仍是胶囊 1-bit mask，圆角外的点击穿透到远程桌面。
+  没有 backdrop 时退回 `ShapeBounding` 胶囊 mask。
+- 按钮：不再创建 X 子窗口，四个按钮画进条的同一个 cairo surface（玻璃与半透明
+  悬停圆盘需要连续底图）；hover/click 改由坐标命中测试（`xf_floatbar_button_at`）。
+  悬停为半透明白圆盘，图钉固定态为蓝色渐变圆 + 白色图标。
+- 布局对称：图钉在左（8 逻辑像素边距），关闭/还原/最小化在右，按钮 26 逻辑像素、
+  间距 2；标题居中并限制在两组按钮之间，过长自动减字号。
+- 依赖：`cairo-xlib`（CMake `find_package(Cairo REQUIRED)` +
   `pkg_check_modules(CAIRO_XLIB REQUIRED cairo-xlib)`）；flatpak 清单同步加
-  `-DWITH_CAIRO=ON`（原本只开 FFMPEG/SWSCALE，没开 CAIRO）
+  `-DWITH_CAIRO=ON`。
 
-判据：800×30 的条四角像素是桌面色（被 shape 裁掉），中心 `#F8FAFD`；hover 按钮
-出现 `#E6ECF5` 圆底；图钉点击后整圆变 `#3584E4` 且图标转白。
+判据：彩色桌面上能透出模糊后的背景色，桌面在条下变化时 30 ms 内随之变化；圆角边缘
+平滑、点击圆角外不会拖动条；悬停按钮出现半透明圆盘；点图钉后整圆变蓝并保持显示。
 
 ## 打包：客户端必须跟主包一起升，且要断言补丁真在里面
 现象：主包已经是 0.3.20，公司机照样 200% 缩放下 `-11`，栈还是
@@ -166,14 +174,14 @@ DISPLAY=:99 LD_PRELOAD=/tmp/dpishim.so xfreerdp ... /f    # 修复前 exit 139�
 
 判据（两台机器都该一致）：
 ```bash
-rpm -q rdpflow rdpflow-freerdp-floatbar          # 主包 ≥ 0.3.27，客户端 ≥ 3.33.1-14
+rpm -q rdpflow rdpflow-freerdp-floatbar          # 主包 ≥ 0.3.27，客户端 ≥ 3.33.1-15
 strings -a /opt/freerdp-floatbar/bin/xfreerdp | grep rdpflow-floatbar-stamp
-# rdpflow-floatbar-stamp:10
+# rdpflow-floatbar-stamp:15
 ldd /opt/freerdp-floatbar/lib64/libfreerdp-client3.so.3 | grep libpulse   # 3.33.1-6 起有
 sha256sum /opt/freerdp-floatbar/bin/xfreerdp     # 与本地验证过的一致
 ```
 客户端日志里同一行带尺寸，可直接判断 dpi 有没有生效：
-`[create_floatbar]: rdpflow-floatbar-stamp:14 bar=1600x60 button=52 dpi=2.00`
+`[create_floatbar]: rdpflow-floatbar-stamp:15 bar=1600x60 button=52 dpi=2.00`
 
 ## 必须开 WITH_CAIRO=ON
 rdpflow 的默认画质档位下发 `/smart-sizing:on`（客户端智能缩放）。如果定制版
@@ -231,7 +239,7 @@ xwininfo -root -tree
 #   [client_auto_reconnect_do]: Auto reconnect cancelled
 # 服务端恢复：继续重试并重连，日志不应出现 Auto reconnect cancelled
 ```
-构建号 `rdpflow-floatbar-stamp:14`，`%check` 会断言它真的在二进制里。
+构建号 `rdpflow-floatbar-stamp:15`，`%check` 会断言它真的在二进制里。
 
 ## 构建（Fedora 45）
 ```bash
