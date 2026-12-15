@@ -67,6 +67,10 @@ modules:
       # 远程桌面退回 NSCodec —— 画质换来的构建时间完全不值。
       - -DWITH_FFMPEG=ON
       - -DWITH_SWSCALE=ON
+      # RDPFlow custom: the connection bar is drawn with cairo-xlib (vector icons +
+      # outline text). FreeRDP's FindCairo only pulls in libcairo itself; the X11
+      # client CMakeLists also needs the cairo-xlib headers/pkg-config entry.
+      - -DWITH_CAIRO=ON
       - -DWITH_JPEG=OFF
       - -DWITH_CUPS=OFF
       - -DWITH_PULSE=ON

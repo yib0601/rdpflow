@@ -1,6 +1,6 @@
 Name:           rdpflow-freerdp-floatbar
 Version:        3.33.1
-Release:        13%{?dist}
+Release:        14%{?dist}
 Summary:        Custom FreeRDP X11 client with light flat oversized floatbar for RDPFlow
 License:        Apache-2.0
 URL:            https://github.com/FreeRDP/FreeRDP
@@ -32,8 +32,8 @@ done
 # 这个包的 %%install 直接从已装好的 /opt 取件：只要 /opt 里还是上次没重编的
 # 二进制，打出来的包就会顶着新构建号发旧代码（公司机 3.33.1-2 就是这么漏的）。
 # 补丁在 create_floatbar() 里打了一行 stamp，装箱前先确认它真的在。
-strings -a %{buildroot}/opt/freerdp-floatbar/bin/xfreerdp | grep -q 'rdpflow-floatbar-stamp:13' || {
-  echo 'ERROR: /opt/freerdp-floatbar/bin/xfreerdp 不含 floatbar stamp 13，先在源码树里重编再打包' >&2
+strings -a %{buildroot}/opt/freerdp-floatbar/bin/xfreerdp | grep -q 'rdpflow-floatbar-stamp:14' || {
+  echo 'ERROR: /opt/freerdp-floatbar/bin/xfreerdp 不含 floatbar stamp 14，先在源码树里重编再打包' >&2
   exit 1
 }
 
@@ -47,6 +47,19 @@ strings -a %{buildroot}/opt/freerdp-floatbar/bin/xfreerdp | grep -q 'rdpflow-flo
 /opt/freerdp-floatbar/lib64/libwinpr3.so.3.33.1
 
 %changelog
+* Tue Dec 15 2026 RDPFlow contributors <yib0601@qq.com> - 3.33.1-14
+- Redraw the connection bar with cairo instead of X core primitives: a rounded
+  pill (height/2 corners) with a hairline border and soft top highlight, vector
+  window/pin icons with round caps instead of the blocky 24x24 xbm bitmaps, and
+  real anti-aliased outline text through the toy font API instead of the core X
+  bitmap fonts. Button layout is now symmetric (pin left, three window buttons
+  right), each with a circular hover disc; the pinned pin turns accent blue.
+- Title is centred on the bar and clamped away from the buttons; long session
+  names shrink to fit.
+- Build the 1-bit shape mask from an A8 cairo surface thresholded at 50%:
+  cairo maps any coverage to opaque when drawing directly into a 1-bit X bitmap,
+  so rounded corners came out square.
+- Bump the build stamp to rdpflow-floatbar-stamp:14 and assert it in %check.
 * Wed Dec 10 2026 RDPFlow contributors <yib0601@qq.com> - 3.33.1-13
 - Put the reconnect notice inside the session window. It used to be a 420x90
   top-level window at 0,0 with no transient relation to the session, so another

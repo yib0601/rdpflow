@@ -1,9 +1,11 @@
 --- a/client/X11/xf_floatbar.c
 +++ b/client/X11/xf_floatbar.c
-@@ -21,8 +21,11 @@
+@@ -21,28 +21,58 @@
  #include <X11/extensions/shape.h>
  #include <X11/cursorfont.h>
  
++#include <cairo.h>
++#include <cairo-xlib.h>
 +#include <math.h>
 +
  #include <winpr/assert.h>
@@ -12,7 +14,12 @@
  
  #include "xf_floatbar.h"
  #include "xf_utils.h"
-@@ -35,14 +38,39 @@
+-#include "resource/close.xbm"
+-#include "resource/lock.xbm"
+-#include "resource/unlock.xbm"
+-#include "resource/minimize.xbm"
+-#include "resource/restore.xbm"
+ 
  #include <freerdp/log.h>
  #define TAG CLIENT_TAG("x11")
  
@@ -27,7 +34,7 @@
 +/* RDPFlow custom: build stamp. It ends up both in `strings` output and in the
 + * client log, so packaging can assert that the binary it is about to ship really
 + * carries this patch instead of quietly repackaging a stale build. */
-+#define RDPFLOW_FLOATBAR_STAMP "rdpflow-floatbar-stamp:13"
++#define RDPFLOW_FLOATBAR_STAMP "rdpflow-floatbar-stamp:14"
 +
 +/* RDPFlow custom: light flat oversized floatbar (mstsc-like).
 + * All metrics are derived from the session width at runtime (see create_floatbar),
@@ -38,12 +45,21 @@
 +#define FLOATBAR_SIDE_MARGIN 120
 +#define FLOATBAR_MIN_HEIGHT 30
 +#define FLOATBAR_MAX_HEIGHT 36
-+#define FLOATBAR_COLOR_BACKGROUND "RGB:F5/F7/FA"
-+#define FLOATBAR_COLOR_BORDER "RGB:D0/D7/DE"
-+#define FLOATBAR_COLOR_FOREGROUND "RGB:20/25/30"
-+#define FLOATBAR_COLOR_HOVER "RGB:E4/E9/F0"
-+#define FLOATBAR_COLOR_ACCENT "RGB:2F/6F/EB"
-+#define FLOATBAR_COLOR_ON_ACCENT "RGB:FF/FF/FF"
++/* RDPFlow custom: drawn with cairo (anti-aliased vector icons + real outline text)
++ * instead of the 24x24 xbm bitmaps and the core X bitmap font, which looked blocky
++ * at 2x DPI. Colours follow the GNOME/Adwaita palette used by the app itself. */
++#define FLOATBAR_RGB(r, g, b) ((double)(r) / 255.0), ((double)(g) / 255.0), ((double)(b) / 255.0)
++#define FLOATBAR_COLOR_BACKGROUND FLOATBAR_RGB(0xF8, 0xFA, 0xFD)
++#define FLOATBAR_COLOR_BORDER FLOATBAR_RGB(0xCE, 0xD7, 0xE5)
++#define FLOATBAR_COLOR_FOREGROUND FLOATBAR_RGB(0x1F, 0x24, 0x2B)
++#define FLOATBAR_COLOR_ICON FLOATBAR_RGB(0x3B, 0x46, 0x55)
++#define FLOATBAR_COLOR_HOVER FLOATBAR_RGB(0xE6, 0xEC, 0xF5)
++#define FLOATBAR_COLOR_PRESSED FLOATBAR_RGB(0xD6, 0xE0, 0xEE)
++#define FLOATBAR_COLOR_ACCENT FLOATBAR_RGB(0x35, 0x84, 0xE4)
++#define FLOATBAR_COLOR_ON_ACCENT FLOATBAR_RGB(0xFF, 0xFF, 0xFF)
++#define FLOATBAR_CORNER_RADIUS 12
++#define FLOATBAR_BUTTON_PAD 8
++#define FLOATBAR_BUTTON_GAP 2
 +/* RDPFlow custom: hover reveal timing. The bar slides instead of jumping, and a
 + * short grace period keeps it from vanishing when the pointer grazes the edge. */
 +#define FLOATBAR_ANIM_MS 180
@@ -52,24 +68,20 @@
 +#define FLOATBAR_START_VISIBLE_MS 1400
 +#define FLOATBAR_HOT_ZONE_PX 6
 +#define FLOATBAR_POLL_MS 250
-+/* Font XLFD with a %d placeholder for the pixel size, filled at runtime. */
-+#define FLOATBAR_FONT_FMT "-misc-liberation sans-bold-r-normal--%d-*-*-*-*-*-*-*"
-+#define FLOATBAR_FONT_FALLBACK "fixed"
-+/* RDPFlow custom: true size of the bundled resource/*.xbm icon bitmaps. */
-+#define FLOATBAR_XBM_ICON_SIZE 24
++#define FLOATBAR_FONT_FAMILY "Sans"
  
  #define XF_FLOATBAR_FLAG_POSITION_MASK 0x00C0
  #define XF_FLOATBAR_FLAG_POSITION_LEFT 0x0040
-@@ -77,7 +105,30 @@
+@@ -77,7 +107,30 @@
  	int y;
  	int width;
  	int height;
 +	/* RDPFlow custom: adaptive metrics derived from session width. */
 +	int btn_width;
++	int btn_gap;
++	int btn_pad;
++	int corner_radius;
 +	int border;
-+	int icon_offset;
-+	int icon_size;
-+	int title_y;
 +	double dpi_scale;
 +	int hot_zone;
 +	int shape_width;
@@ -91,7 +103,12 @@
  	int last_motion_x_root;
  	int last_motion_y_root;
  	BOOL locked;
-@@ -94,6 +145,11 @@
+@@ -89,11 +142,14 @@
+ 	BOOL created;
+ 	Window root_window;
+ 	char* title;
+-	XFontSet fontSet;
+ 	BOOL entered;
  };
  
  static void xf_floatbar_button_free(xfContext* xfc, xfFloatbarButton* button);
@@ -99,7 +116,6 @@
 +static void xf_floatbar_event_expose(xfFloatbar* floatbar);
 +static void xf_floatbar_button_update_positon(xfFloatbar* floatbar);
 +static void xf_floatbar_poll(xfFloatbar* floatbar);
-+static unsigned long xf_floatbar_get_color(xfFloatbar* floatbar, char* rgb_value);
  
  WINPR_ATTR_MALLOC(xf_floatbar_button_free, 1)
  static xfFloatbarButton* xf_floatbar_new_button(xfFloatbar* floatbar, int type);
@@ -216,7 +232,7 @@
  BOOL xf_floatbar_hide_and_show(xfFloatbar* floatbar)
  {
  	xfContext* xfc = nullptr;
-@@ -163,24 +311,278 @@
+@@ -163,24 +311,247 @@
  	WINPR_ASSERT(xfc);
  	WINPR_ASSERT(xfc->display);
  
@@ -323,48 +339,18 @@
 +	floatbar->btn_width = bar_height - (int)lround(4.0 * dpi_scale);
 +	if (floatbar->btn_width < 8)
 +		floatbar->btn_width = 8;
++	floatbar->btn_gap = (int)lround(FLOATBAR_BUTTON_GAP * dpi_scale);
++	if (floatbar->btn_gap < 1)
++		floatbar->btn_gap = 1;
++	floatbar->btn_pad = (int)lround(FLOATBAR_BUTTON_PAD * dpi_scale);
++	floatbar->corner_radius = bar_height / 2;
 +	floatbar->border = (int)lround((double)bar_height * 0.5);
-+	floatbar->icon_size = floatbar->btn_width * 70 / 100;
-+	if (floatbar->icon_size < 4)
-+		floatbar->icon_size = 4;
-+	if (floatbar->icon_size > floatbar->btn_width)
-+		floatbar->icon_size = floatbar->btn_width;
-+	floatbar->icon_offset = (floatbar->btn_width - floatbar->icon_size) / 2;
-+	floatbar->title_y = bar_height * 68 / 100;
 +	floatbar->hot_zone = (int)lround(FLOATBAR_HOT_ZONE_PX * dpi_scale);
 +	if (floatbar->hot_zone < 3)
 +		floatbar->hot_zone = 3;
 +
 +	*out_width = bar_width;
 +	*out_height = bar_height;
-+}
-+
-+static void xf_floatbar_create_font(xfFloatbar* floatbar)
-+{
-+	xfContext* xfc = floatbar->xfc;
-+	WINPR_ASSERT(xfc);
-+
-+	char** missingList = nullptr;
-+	int missingCount = 0;
-+	char* defString = nullptr;
-+	char font_name[256] = { 0 };
-+	const int font_px = floatbar->height * 45 / 100;
-+
-+	if (floatbar->fontSet != nullptr)
-+	{
-+		XFreeFontSet(xfc->display, floatbar->fontSet);
-+		floatbar->fontSet = nullptr;
-+	}
-+
-+	snprintf(font_name, sizeof(font_name), FLOATBAR_FONT_FMT, font_px);
-+	floatbar->fontSet =
-+	    XCreateFontSet(xfc->display, font_name, &missingList, &missingCount, &defString);
-+	if (floatbar->fontSet == nullptr)
-+		floatbar->fontSet = XCreateFontSet(xfc->display, FLOATBAR_FONT_FALLBACK, &missingList,
-+		                                   &missingCount, &defString);
-+	if (floatbar->fontSet == nullptr)
-+		WLog_ERR(TAG, "Failed to create fontset");
-+	XFreeStringList(missingList);
 +}
 +
 +/* RDPFlow custom: XI2 events carry root coordinates, core MotionNotify carries
@@ -441,7 +427,6 @@
 +	{
 +		floatbar->shape_width = 0;
 +		floatbar->shape_height = 0;
-+		xf_floatbar_create_font(floatbar);
 +
 +		for (size_t i = 0; i < ARRAYSIZE(floatbar->buttons); i++)
  		{
@@ -507,7 +492,7 @@
  }
  
  WINPR_ATTR_NODISCARD
-@@ -202,6 +604,15 @@
+@@ -202,6 +573,14 @@
  	if (status != 1)
  		return FALSE;
  
@@ -516,14 +501,13 @@
 +	xf_floatbar_compute_metrics(floatbar, (int)attr.width, &bar_width, &bar_height);
 +	floatbar->shape_width = 0;
 +	floatbar->shape_height = 0;
-+	WLog_INFO(TAG, "%s bar=%dx%d button=%d icon=%d dpi=%.2f", RDPFLOW_FLOATBAR_STAMP, bar_width,
-+	          bar_height, floatbar->btn_width, floatbar->icon_size, floatbar->dpi_scale);
-+	xf_floatbar_create_font(floatbar);
++	WLog_INFO(TAG, "%s bar=%dx%d button=%d dpi=%.2f", RDPFLOW_FLOATBAR_STAMP, bar_width, bar_height,
++	          floatbar->btn_width, floatbar->dpi_scale);
 +
  	switch (floatbar->flags & XF_FLOATBAR_FLAG_POSITION_MASK)
  	{
  		case XF_FLOATBAR_FLAG_POSITION_LEFT:
-@@ -209,11 +620,11 @@
+@@ -209,11 +588,11 @@
  			break;
  
  		case XF_FLOATBAR_FLAG_POSITION_RIGHT:
@@ -537,7 +521,7 @@
  			break;
  	}
  
-@@ -221,17 +632,21 @@
+@@ -221,17 +600,20 @@
  	if (floatbar->x < 0)
  		floatbar->x = 0;
  
@@ -561,12 +545,11 @@
 +	    CopyFromParent, 0, nullptr);
 +	floatbar->width = bar_width;
  	floatbar->mode = XF_FLOATBAR_MODE_NONE;
-+	XSetWindowBackground(xfc->display, floatbar->handle,
-+	                     xf_floatbar_get_color(floatbar, FLOATBAR_COLOR_BACKGROUND));
++	XSetWindowBackground(xfc->display, floatbar->handle, BlackPixel(xfc->display, xfc->screen_number));
  	floatbar->buttons[0] = xf_floatbar_new_button(floatbar, XF_FLOATBAR_BUTTON_CLOSE);
  	floatbar->buttons[1] = xf_floatbar_new_button(floatbar, XF_FLOATBAR_BUTTON_RESTORE);
  	floatbar->buttons[2] = xf_floatbar_new_button(floatbar, XF_FLOATBAR_BUTTON_MINIMIZE);
-@@ -241,6 +656,15 @@
+@@ -241,6 +623,15 @@
  	                          FocusChangeMask | LeaveWindowMask | EnterWindowMask |
  	                          StructureNotifyMask | PropertyChangeMask);
  	floatbar->created = TRUE;
@@ -582,7 +565,7 @@
  	return TRUE;
  }
  
-@@ -270,6 +694,10 @@
+@@ -270,6 +661,10 @@
  		if (!create_floatbar(floatbar))
  			return FALSE;
  
@@ -593,7 +576,7 @@
  		LogDynAndXMapWindow(xfc->log, xfc->display, floatbar->handle);
  		size = ARRAYSIZE(floatbar->buttons);
  
-@@ -279,9 +707,24 @@
+@@ -279,9 +674,24 @@
  			LogDynAndXMapWindow(xfc->log, xfc->display, button->handle);
  		}
  
@@ -621,46 +604,63 @@
  
  		xf_floatbar_hide_and_show(floatbar);
  	}
-@@ -309,22 +752,22 @@
+@@ -294,6 +704,14 @@
+ 	return TRUE;
+ }
+ 
++/* RDPFlow custom: pill layout -- the window buttons sit flush right with a
++ * symmetric pad, the pin flush left. index 0 is the right-most button (close). */
++static int xf_floatbar_right_button_x(const xfFloatbar* floatbar, int index)
++{
++	return floatbar->width - floatbar->btn_pad - floatbar->btn_width * (index + 1) -
++	       floatbar->btn_gap * index;
++}
++
+ xfFloatbarButton* xf_floatbar_new_button(xfFloatbar* floatbar, int type)
+ {
+ 	xfFloatbarButton* button = nullptr;
+@@ -309,22 +727,22 @@
  	switch (type)
  	{
  		case XF_FLOATBAR_BUTTON_CLOSE:
 -			button->x = floatbar->width - FLOATBAR_BORDER - FLOATBAR_BUTTON_WIDTH * type;
-+			button->x = floatbar->width - floatbar->border - floatbar->btn_width * type;
++			button->x = xf_floatbar_right_button_x(floatbar, 0);
  			button->onclick = xf_floatbar_button_onclick_close;
  			break;
  
  		case XF_FLOATBAR_BUTTON_RESTORE:
 -			button->x = floatbar->width - FLOATBAR_BORDER - FLOATBAR_BUTTON_WIDTH * type;
-+			button->x = floatbar->width - floatbar->border - floatbar->btn_width * type;
++			button->x = xf_floatbar_right_button_x(floatbar, 1);
  			button->onclick = xf_floatbar_button_onclick_restore;
  			break;
  
  		case XF_FLOATBAR_BUTTON_MINIMIZE:
 -			button->x = floatbar->width - FLOATBAR_BORDER - FLOATBAR_BUTTON_WIDTH * type;
-+			button->x = floatbar->width - floatbar->border - floatbar->btn_width * type;
++			button->x = xf_floatbar_right_button_x(floatbar, 2);
  			button->onclick = xf_floatbar_button_onclick_minimize;
  			break;
  
  		case XF_FLOATBAR_BUTTON_LOCKED:
 -			button->x = FLOATBAR_BORDER;
-+			button->x = floatbar->border;
++			button->x = floatbar->btn_pad;
  			button->onclick = xf_floatbar_button_onclick_locked;
  			break;
  
-@@ -336,8 +779,10 @@
+@@ -332,11 +750,11 @@
+ 			break;
+ 	}
+ 
+-	button->y = 0;
++	button->y = (floatbar->height - floatbar->btn_width) / 2;
  	button->focus = FALSE;
  	button->handle =
  	    LogDynAndXCreateWindow(floatbar->xfc->log, floatbar->xfc->display, floatbar->handle,
 -	                           button->x, 0, FLOATBAR_BUTTON_WIDTH, FLOATBAR_BUTTON_WIDTH, 0,
-+	                           button->x, 0, floatbar->btn_width, floatbar->btn_width, 0,
++	                           button->x, button->y, floatbar->btn_width, floatbar->btn_width, 0,
  	                           CopyFromParent, InputOutput, CopyFromParent, 0, nullptr);
-+	XSetWindowBackground(floatbar->xfc->display, button->handle,
-+	                     xf_floatbar_get_color(floatbar, FLOATBAR_COLOR_BACKGROUND));
  	LogDynAndXSelectInput(floatbar->xfc->log, floatbar->xfc->display, button->handle,
  	                      ExposureMask | ButtonPressMask | ButtonReleaseMask | FocusChangeMask |
- 	                          LeaveWindowMask | EnterWindowMask | StructureNotifyMask);
-@@ -376,20 +821,8 @@
+@@ -376,20 +794,6 @@
  	floatbar->xfc = xfc;
  	floatbar->locked = (flags & 0x0002) != 0;
  	xf_floatbar_toggle_fullscreen(floatbar, FALSE);
@@ -678,99 +678,130 @@
 -		}
 -		XFreeStringList(missingList);
 -	}
-+	/* RDPFlow custom: fontSet is created in create_floatbar() once the adaptive
-+	 * bar height (and therefore font size) is known. */
  	return floatbar;
  fail:
  	WINPR_PRAGMA_DIAG_PUSH
-@@ -416,11 +849,53 @@
- 	return color.pixel;
+@@ -399,100 +803,306 @@
+ 	return nullptr;
  }
  
-+/* RDPFlow custom: the trapezoid never changes while the bar slides, so build the
-+ * shape once per size instead of on every expose. XShapeCombineMask is a server
-+ * round trip and used to run on every animation frame. */
+-WINPR_ATTR_NODISCARD
+-static unsigned long xf_floatbar_get_color(xfFloatbar* floatbar, char* rgb_value)
++/* RDPFlow custom: the bar is a floating rounded pill, so the shape is a rounded
++ * rectangle rather than upstream's trapezoid. It has to be a hard 1-bit mask:
++ * cairo antialiases into a 1-bit X bitmap by mapping any coverage to opaque, so
++ * the rectangle was clipped square. Render the shape into an A8 image surface,
++ * threshold it at 50%, and hand the packed bits to XCreateBitmapFromData.
++ * Cached per size because the mask is a server round trip. */
 +static void xf_floatbar_apply_shape(xfFloatbar* floatbar)
-+{
+ {
+-	XColor color;
+-
+-	WINPR_ASSERT(floatbar);
+-	WINPR_ASSERT(floatbar->xfc);
 +	if ((floatbar->shape_width == floatbar->width) &&
 +	    (floatbar->shape_height == floatbar->height))
 +		return;
-+
-+	Display* display = floatbar->xfc->display;
-+	WINPR_ASSERT(display);
-+
-+	XPoint shape[5] = WINPR_C_ARRAY_INIT;
-+	shape[0].x = 0;
-+	shape[0].y = 0;
-+	shape[1].x = WINPR_ASSERTING_INT_CAST(short, floatbar->width);
-+	shape[1].y = 0;
-+	shape[2].x = WINPR_ASSERTING_INT_CAST(short, shape[1].x - floatbar->border);
-+	shape[2].y = floatbar->height;
-+	shape[3].x = WINPR_ASSERTING_INT_CAST(short, shape[0].x + floatbar->border);
-+	shape[3].y = floatbar->height;
-+	shape[4].x = shape[0].x;
-+	shape[4].y = shape[0].y;
-+
-+	Pixmap pmap = LogDynAndXCreatePixmap(floatbar->xfc->log, display, floatbar->handle,
-+	                                     WINPR_ASSERTING_INT_CAST(uint32_t, floatbar->width),
-+	                                     WINPR_ASSERTING_INT_CAST(uint32_t, floatbar->height), 1);
-+	GC shape_gc = LogDynAndXCreateGC(floatbar->xfc->log, display, pmap, 0, 0);
-+
-+	LogDynAndXSetForeground(floatbar->xfc->log, display, shape_gc, 0);
-+	LogDynAndXFillRectangle(floatbar->xfc->log, display, pmap, shape_gc, 0, 0,
-+	                        WINPR_ASSERTING_INT_CAST(uint32_t, floatbar->width),
-+	                        WINPR_ASSERTING_INT_CAST(uint32_t, floatbar->height));
-+	LogDynAndXSetForeground(floatbar->xfc->log, display, shape_gc, 1);
-+	XFillPolygon(display, pmap, shape_gc, shape, 5, 0, CoordModeOrigin);
-+	XShapeCombineMask(display, floatbar->handle, ShapeBounding, 0, 0, pmap, ShapeSet);
-+
-+	LogDynAndXFreeGC(floatbar->xfc->log, display, shape_gc);
-+	LogDynAndXFreePixmap(floatbar->xfc->log, display, pmap);
-+
-+	floatbar->shape_width = floatbar->width;
-+	floatbar->shape_height = floatbar->height;
-+}
-+
- static void xf_floatbar_event_expose(xfFloatbar* floatbar)
- {
- 	GC gc = nullptr;
--	GC shape_gc = nullptr;
--	Pixmap pmap = 0;
- 	XPoint shape[5] = WINPR_C_ARRAY_INIT;
- 	XPoint border[5] = WINPR_C_ARRAY_INIT;
  
-@@ -430,21 +905,18 @@
  	Display* display = floatbar->xfc->display;
  	WINPR_ASSERT(display);
+ 
+-	Colormap cmap = DefaultColormap(display, XDefaultScreen(display));
+-	XParseColor(display, cmap, rgb_value, &color);
+-	XAllocColor(display, cmap, &color);
+-	return color.pixel;
+-}
++	const int w = floatbar->width;
++	const int h = floatbar->height;
++	if ((w <= 0) || (h <= 0))
++		return;
+ 
+-static void xf_floatbar_event_expose(xfFloatbar* floatbar)
+-{
+-	GC gc = nullptr;
+-	GC shape_gc = nullptr;
+-	Pixmap pmap = 0;
+-	XPoint shape[5] = WINPR_C_ARRAY_INIT;
+-	XPoint border[5] = WINPR_C_ARRAY_INIT;
++	cairo_surface_t* canvas = cairo_image_surface_create(CAIRO_FORMAT_A8, w, h);
++	cairo_t* cr = cairo_create(canvas);
++	cairo_set_source_rgba(cr, 0, 0, 0, 0);
++	cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE);
++	cairo_paint(cr);
++	cairo_set_source_rgba(cr, 1, 1, 1, 1);
++	cairo_set_operator(cr, CAIRO_OPERATOR_OVER);
++	cairo_new_sub_path(cr);
++	const double r = (double)floatbar->corner_radius;
++	cairo_arc(cr, w - r, r, r, -M_PI / 2.0, 0);
++	cairo_arc(cr, w - r, h - r, r, 0, M_PI / 2.0);
++	cairo_arc(cr, r, h - r, r, M_PI / 2.0, M_PI);
++	cairo_arc(cr, r, r, r, M_PI, 1.5 * M_PI);
++	cairo_close_path(cr);
++	cairo_fill(cr);
++	cairo_surface_flush(canvas);
++
++	const unsigned char* alpha = cairo_image_surface_get_data(canvas);
++	const int stride = cairo_image_surface_get_stride(canvas);
++	const size_t out_stride = (size_t)(w + 7) / 8;
++	unsigned char* bits = (unsigned char*)calloc(out_stride * (size_t)h, 1);
++	if (bits)
++	{
++		for (int y = 0; y < h; y++)
++		{
++			const unsigned char* row = alpha + (size_t)y * (size_t)stride;
++			for (int x = 0; x < w; x++)
++			{
++				if (row[x] >= 128)
++					bits[(size_t)y * out_stride + (size_t)(x / 8)] |=
++					    (unsigned char)(1u << (x % 8));
++			}
++		}
+ 
+-	WINPR_ASSERT(floatbar);
+-	WINPR_ASSERT(floatbar->xfc);
++		Pixmap pmap = XCreateBitmapFromData(display, floatbar->handle, (const char*)bits,
++		                                    (unsigned int)w, (unsigned int)h);
++		if (pmap != None)
++		{
++			XShapeCombineMask(display, floatbar->handle, ShapeBounding, 0, 0, pmap, ShapeSet);
++			LogDynAndXFreePixmap(floatbar->xfc->log, display, pmap);
++		}
++		free(bits);
++	}
+ 
+-	Display* display = floatbar->xfc->display;
+-	WINPR_ASSERT(display);
++	cairo_destroy(cr);
++	cairo_surface_destroy(canvas);
  
 -	/* create the pixmap that we'll use for shaping the window */
 -	pmap = LogDynAndXCreatePixmap(floatbar->xfc->log, display, floatbar->handle,
 -	                              WINPR_ASSERTING_INT_CAST(uint32_t, floatbar->width),
 -	                              WINPR_ASSERTING_INT_CAST(uint32_t, floatbar->height), 1);
-+	xf_floatbar_apply_shape(floatbar);
-+
- 	gc = LogDynAndXCreateGC(floatbar->xfc->log, display, floatbar->handle, 0, 0);
+-	gc = LogDynAndXCreateGC(floatbar->xfc->log, display, floatbar->handle, 0, 0);
 -	shape_gc = LogDynAndXCreateGC(floatbar->xfc->log, display, pmap, 0, 0);
- 	/* points for drawing the floatbar */
- 	shape[0].x = 0;
- 	shape[0].y = 0;
- 	shape[1].x = WINPR_ASSERTING_INT_CAST(short, floatbar->width);
- 	shape[1].y = 0;
+-	/* points for drawing the floatbar */
+-	shape[0].x = 0;
+-	shape[0].y = 0;
+-	shape[1].x = WINPR_ASSERTING_INT_CAST(short, floatbar->width);
+-	shape[1].y = 0;
 -	shape[2].x = WINPR_ASSERTING_INT_CAST(short, shape[1].x - FLOATBAR_BORDER);
 -	shape[2].y = FLOATBAR_HEIGHT;
 -	shape[3].x = WINPR_ASSERTING_INT_CAST(short, shape[0].x + FLOATBAR_BORDER);
 -	shape[3].y = FLOATBAR_HEIGHT;
-+	shape[2].x = WINPR_ASSERTING_INT_CAST(short, shape[1].x - floatbar->border);
-+	shape[2].y = floatbar->height;
-+	shape[3].x = WINPR_ASSERTING_INT_CAST(short, shape[0].x + floatbar->border);
-+	shape[3].y = floatbar->height;
- 	shape[4].x = shape[0].x;
- 	shape[4].y = shape[0].y;
- 	/* points for drawing the border of the floatbar */
-@@ -458,15 +930,7 @@
- 	border[3].y = WINPR_ASSERTING_INT_CAST(short, shape[3].y - 1);
- 	border[4].x = border[0].x;
- 	border[4].y = border[0].y;
+-	shape[4].x = shape[0].x;
+-	shape[4].y = shape[0].y;
+-	/* points for drawing the border of the floatbar */
+-	border[0].x = shape[0].x;
+-	border[0].y = WINPR_ASSERTING_INT_CAST(short, shape[0].y - 1);
+-	border[1].x = WINPR_ASSERTING_INT_CAST(short, shape[1].x - 1);
+-	border[1].y = WINPR_ASSERTING_INT_CAST(short, shape[1].y - 1);
+-	border[2].x = shape[2].x;
+-	border[2].y = WINPR_ASSERTING_INT_CAST(short, shape[2].y - 1);
+-	border[3].x = WINPR_ASSERTING_INT_CAST(short, shape[3].x - 1);
+-	border[3].y = WINPR_ASSERTING_INT_CAST(short, shape[3].y - 1);
+-	border[4].x = border[0].x;
+-	border[4].y = border[0].y;
 -	/* Fill all pixels with 0 */
 -	LogDynAndXSetForeground(floatbar->xfc->log, display, shape_gc, 0);
 -	LogDynAndXFillRectangle(floatbar->xfc->log, display, pmap, shape_gc, 0, 0,
@@ -780,207 +811,470 @@
 -	LogDynAndXSetForeground(floatbar->xfc->log, display, shape_gc, 1);
 -	XFillPolygon(display, pmap, shape_gc, shape, 5, 0, CoordModeOrigin);
 -	XShapeCombineMask(display, floatbar->handle, ShapeBounding, 0, 0, pmap, ShapeSet);
-+
- 	/* draw the float bar */
- 	LogDynAndXSetForeground(floatbar->xfc->log, display, gc,
- 	                        xf_floatbar_get_color(floatbar, FLOATBAR_COLOR_BACKGROUND));
-@@ -481,18 +945,22 @@
- 	                        xf_floatbar_get_color(floatbar, FLOATBAR_COLOR_FOREGROUND));
+-	/* draw the float bar */
+-	LogDynAndXSetForeground(floatbar->xfc->log, display, gc,
+-	                        xf_floatbar_get_color(floatbar, FLOATBAR_COLOR_BACKGROUND));
+-	XFillPolygon(display, floatbar->handle, gc, shape, 4, 0, CoordModeOrigin);
+-	/* draw an border for the floatbar */
+-	LogDynAndXSetForeground(floatbar->xfc->log, display, gc,
+-	                        xf_floatbar_get_color(floatbar, FLOATBAR_COLOR_BORDER));
+-	XDrawLines(display, floatbar->handle, gc, border, 5, CoordModeOrigin);
+-	/* draw the host name connected to (limit to maximum file name) */
+-	const size_t len = strnlen(floatbar->title, MAX_PATH);
+-	LogDynAndXSetForeground(floatbar->xfc->log, display, gc,
+-	                        xf_floatbar_get_color(floatbar, FLOATBAR_COLOR_FOREGROUND));
++	floatbar->shape_width = floatbar->width;
++	floatbar->shape_height = floatbar->height;
++}
  
- 	WINPR_ASSERT(len <= INT32_MAX / 2);
+-	WINPR_ASSERT(len <= INT32_MAX / 2);
 -	const int fx = floatbar->width / 2 - (int)len * 2;
-+	int fx = floatbar->width / 2 - (int)len * 2;  /* fallback approximation */
- 	if (floatbar->fontSet != nullptr)
+-	if (floatbar->fontSet != nullptr)
++static void xf_floatbar_rounded_rect(cairo_t* cr, double x, double y, double w, double h,
++                                     double r)
++{
++	if (r <= 0.0)
  	{
 -		XmbDrawString(display, floatbar->handle, floatbar->fontSet, gc, fx, 15, floatbar->title,
 -		              (int)len);
-+		/* RDPFlow custom: center title by real font metrics, not len*2. */
-+		XRectangle ink = WINPR_C_ARRAY_INIT;
-+		XRectangle logical = WINPR_C_ARRAY_INIT;
-+		if (XmbTextExtents(floatbar->fontSet, floatbar->title, (int)len, &ink, &logical))
-+			fx = floatbar->width / 2 - logical.width / 2;
-+		XmbDrawString(display, floatbar->handle, floatbar->fontSet, gc, fx, floatbar->title_y,
-+		              floatbar->title, (int)len);
++		cairo_rectangle(cr, x, y, w, h);
++		return;
++	}
++	if (r > w / 2.0)
++		r = w / 2.0;
++	if (r > h / 2.0)
++		r = h / 2.0;
++	cairo_new_sub_path(cr);
++	cairo_arc(cr, x + w - r, y + r, r, -M_PI / 2.0, 0);
++	cairo_arc(cr, x + w - r, y + h - r, r, 0, M_PI / 2.0);
++	cairo_arc(cr, x + r, y + h - r, r, M_PI / 2.0, M_PI);
++	cairo_arc(cr, x + r, y + r, r, M_PI, 1.5 * M_PI);
++	cairo_close_path(cr);
++}
++
++/* RDPFlow custom: vector icons drawn with cairo. The bundled 24x24 xbm bitmaps
++ * were pixel art: blocky at 1x and visibly stair-stepped at 2x. Each icon is
++ * drawn in a 24x24 logical box centred on (cx, cy) and scaled by the target
++ * size, with round caps and joins so the strokes stay smooth. */
++static void xf_floatbar_draw_lock(cairo_t* cr, double cx, double cy, double size, double r,
++                                  double g, double b, BOOL locked)
++{
++	const double s = size / 24.0;
++	cairo_save(cr);
++	cairo_translate(cr, cx, cy);
++	cairo_scale(cr, s, s);
++	cairo_set_source_rgb(cr, r, g, b);
++	cairo_set_line_width(cr, 1.5);
++	cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
++	cairo_set_line_join(cr, CAIRO_LINE_JOIN_ROUND);
++
++	/* body */
++	xf_floatbar_rounded_rect(cr, -4.2, 0.4, 8.4, 6.2, 1.6);
++	cairo_stroke(cr);
++
++	/* shackle */
++	cairo_new_path(cr);
++	if (locked)
++	{
++		cairo_move_to(cr, -2.7, 0.4);
++		cairo_line_to(cr, -2.7, -1.6);
++		cairo_arc(cr, 0, -1.6, 2.7, M_PI, 0);
++		cairo_line_to(cr, 2.7, 0.4);
  	}
  	else
  	{
 -		XDrawString(display, floatbar->handle, gc, fx, 15, floatbar->title, (int)len);
-+		XDrawString(display, floatbar->handle, gc, fx, floatbar->title_y, floatbar->title, (int)len);
- 	}
- 	LogDynAndXFreeGC(floatbar->xfc->log, display, gc);
+-	}
+-	LogDynAndXFreeGC(floatbar->xfc->log, display, gc);
 -	LogDynAndXFreeGC(floatbar->xfc->log, display, shape_gc);
++		cairo_move_to(cr, -2.7, 0.4);
++		cairo_line_to(cr, -2.7, -1.6);
++		cairo_arc(cr, 0, -1.6, 2.7, M_PI, 0);
++		cairo_line_to(cr, 2.7, -0.6);
++	}
++	cairo_stroke(cr);
++
++	/* keyhole */
++	cairo_new_path(cr);
++	cairo_arc(cr, 0, 2.8, 0.95, 0, 2 * M_PI);
++	cairo_fill(cr);
++	cairo_new_path(cr);
++	cairo_move_to(cr, 0, 3.4);
++	cairo_line_to(cr, 0, 5.0);
++	cairo_set_line_width(cr, 1.2);
++	cairo_stroke(cr);
++	cairo_restore(cr);
++}
++
++static void xf_floatbar_draw_close_icon(cairo_t* cr, double cx, double cy, double size, double r,
++                                        double g, double b)
++{
++	const double s = size / 24.0;
++	cairo_save(cr);
++	cairo_translate(cr, cx, cy);
++	cairo_scale(cr, s, s);
++	cairo_set_source_rgb(cr, r, g, b);
++	cairo_set_line_width(cr, 1.6);
++	cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
++	cairo_move_to(cr, -3.9, -3.9);
++	cairo_line_to(cr, 3.9, 3.9);
++	cairo_move_to(cr, 3.9, -3.9);
++	cairo_line_to(cr, -3.9, 3.9);
++	cairo_stroke(cr);
++	cairo_restore(cr);
++}
++
++static void xf_floatbar_draw_minimize_icon(cairo_t* cr, double cx, double cy, double size, double r,
++                                           double g, double b)
++{
++	const double s = size / 24.0;
++	cairo_save(cr);
++	cairo_translate(cr, cx, cy);
++	cairo_scale(cr, s, s);
++	cairo_set_source_rgb(cr, r, g, b);
++	cairo_set_line_width(cr, 1.7);
++	cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
++	cairo_move_to(cr, -4.6, 0);
++	cairo_line_to(cr, 4.6, 0);
++	cairo_stroke(cr);
++	cairo_restore(cr);
++}
++
++static void xf_floatbar_draw_restore_icon(cairo_t* cr, double cx, double cy, double size, double r,
++                                          double g, double b, double bg_r, double bg_g,
++                                          double bg_b)
++{
++	const double s = size / 24.0;
++	cairo_save(cr);
++	cairo_translate(cr, cx, cy);
++	cairo_scale(cr, s, s);
++	cairo_set_line_join(cr, CAIRO_LINE_JOIN_ROUND);
++
++	cairo_set_source_rgb(cr, r, g, b);
++	cairo_set_line_width(cr, 1.5);
++	xf_floatbar_rounded_rect(cr, -1.8, -4.8, 6.2, 5.8, 1.4);
++	cairo_stroke(cr);
++
++	/* front window: opaque fill so the back window's lines don't show through */
++	xf_floatbar_rounded_rect(cr, -4.8, -1.6, 6.2, 5.8, 1.4);
++	cairo_set_source_rgb(cr, bg_r, bg_g, bg_b);
++	cairo_fill_preserve(cr);
++	cairo_set_source_rgb(cr, r, g, b);
++	cairo_set_line_width(cr, 1.5);
++	cairo_stroke(cr);
++	cairo_restore(cr);
++}
++
++/* RDPFlow custom: paint the bar background, border and title with cairo. Font
++ * loading goes through the toy API ("Sans"), which maps to the desktop's
++ * configured sans-serif through fontconfig and picks CJK fallback glyphs for
++ * names like 公司WIN -- the old core X font drew those as bitmaps. */
++static void xf_floatbar_draw_surface(xfFloatbar* floatbar, Display* display, Drawable target,
++                                     int width, int height)
++{
++	xfContext* xfc = floatbar->xfc;
++	WINPR_ASSERT(xfc);
++	WINPR_ASSERT(display);
++
++	XWindowAttributes attr = WINPR_C_ARRAY_INIT;
++	Visual* visual = DefaultVisual(display, DefaultScreen(display));
++	if (XGetWindowAttributes(display, target, &attr) != 0)
++		visual = attr.visual;
++	cairo_surface_t* surface =
++	    cairo_xlib_surface_create(display, target, visual, width, height);
++	cairo_t* cr = cairo_create(surface);
++
++	cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE);
++	cairo_set_source_rgb(cr, FLOATBAR_COLOR_BACKGROUND);
++	cairo_paint(cr);
++	cairo_set_operator(cr, CAIRO_OPERATOR_OVER);
++
++	/* hairline border, inset half a pixel so it sits on the shape edge */
++	cairo_set_source_rgb(cr, FLOATBAR_COLOR_BORDER);
++	cairo_set_line_width(cr, 1.0);
++	xf_floatbar_rounded_rect(cr, 0.5, 0.5, width - 1.0, height - 1.0,
++	                         floatbar->corner_radius - 0.5);
++	cairo_stroke(cr);
++
++	/* Soft top highlight: a 1px white arc just inside the border reads as a lit
++	 * glass edge and gives the flat pill depth without a shadow. */
++	cairo_save(cr);
++	xf_floatbar_rounded_rect(cr, 1.5, 1.5, width - 3.0, height - 3.0,
++	                         floatbar->corner_radius - 1.5);
++	cairo_clip(cr);
++	cairo_set_source_rgba(cr, 1, 1, 1, 0.55);
++	cairo_rectangle(cr, 0, 0, width, 1.5);
++	cairo_fill(cr);
++	cairo_restore(cr);
++
++	/* title: centred in the space between the pin and the window buttons */
++	const double s = floatbar->dpi_scale;
++	const double pin_zone = (floatbar->btn_pad + floatbar->btn_width) * 1.0;
++	const double right_zone =
++	    (floatbar->btn_pad + floatbar->btn_width * 3 + floatbar->btn_gap * 2) * 1.0;
++	const double left = pin_zone + 10.0 * s;
++	const double right = width - right_zone - 10.0 * s;
++	const double avail = right - left;
++
++	const size_t len = strnlen(floatbar->title, MAX_PATH);
++	if ((len > 0) && (avail > 0))
++	{
++		cairo_set_source_rgb(cr, FLOATBAR_COLOR_FOREGROUND);
++		cairo_select_font_face(cr, FLOATBAR_FONT_FAMILY, CAIRO_FONT_SLANT_NORMAL,
++		                       CAIRO_FONT_WEIGHT_BOLD);
++
++		double px = height * 0.5;
++		cairo_text_extents_t extents = WINPR_C_ARRAY_INIT;
++		for (;;)
++		{
++			cairo_set_font_size(cr, px);
++			cairo_text_extents(cr, floatbar->title, &extents);
++			if ((extents.width <= avail) || (px <= 8.0 * s))
++				break;
++			px -= 0.5 * s;
++		}
++
++		cairo_save(cr);
++		cairo_rectangle(cr, left, 0, avail, height);
++		cairo_clip(cr);
++
++		/* Centre on the bar itself (mstsc does this), but never let the text run
++		 * under the buttons: clamp the start to the usable band. */
++		double tx = width / 2.0 - extents.width / 2.0 - extents.x_bearing;
++		if (tx < left)
++			tx = left;
++		if ((tx + extents.width) > right)
++			tx = right - extents.width;
++		cairo_move_to(cr, tx, height / 2.0 - extents.height / 2.0 - extents.y_bearing);
++		cairo_show_text(cr, floatbar->title);
++		cairo_restore(cr);
++	}
++
++	cairo_destroy(cr);
++	cairo_surface_flush(surface);
++	cairo_surface_destroy(surface);
++}
++
++static void xf_floatbar_event_expose(xfFloatbar* floatbar)
++{
++	WINPR_ASSERT(floatbar);
++	WINPR_ASSERT(floatbar->xfc);
++	Display* display = floatbar->xfc->display;
++	WINPR_ASSERT(display);
++
++	xf_floatbar_apply_shape(floatbar);
++	xf_floatbar_draw_surface(floatbar, display, floatbar->handle, floatbar->width,
++	                         floatbar->height);
  }
  
  WINPR_ATTR_NODISCARD
-@@ -528,17 +996,17 @@
+@@ -527,92 +1137,153 @@
+ 		switch (button->type)
  		{
  			case XF_FLOATBAR_BUTTON_CLOSE:
- 				button->x =
+-				button->x =
 -				    floatbar->width - FLOATBAR_BORDER - FLOATBAR_BUTTON_WIDTH * button->type;
-+				    floatbar->width - floatbar->border - floatbar->btn_width * button->type;
++				button->x = xf_floatbar_right_button_x(floatbar, 0);
  				break;
  
  			case XF_FLOATBAR_BUTTON_RESTORE:
- 				button->x =
+-				button->x =
 -				    floatbar->width - FLOATBAR_BORDER - FLOATBAR_BUTTON_WIDTH * button->type;
-+				    floatbar->width - floatbar->border - floatbar->btn_width * button->type;
++				button->x = xf_floatbar_right_button_x(floatbar, 1);
  				break;
  
  			case XF_FLOATBAR_BUTTON_MINIMIZE:
- 				button->x =
+-				button->x =
 -				    floatbar->width - FLOATBAR_BORDER - FLOATBAR_BUTTON_WIDTH * button->type;
-+				    floatbar->width - floatbar->border - floatbar->btn_width * button->type;
++				button->x = xf_floatbar_right_button_x(floatbar, 2);
++				break;
++
++			case XF_FLOATBAR_BUTTON_LOCKED:
++				button->x = floatbar->btn_pad;
  				break;
  
  			default:
-@@ -552,6 +1020,84 @@
+ 				break;
+ 		}
++		button->y = (floatbar->height - floatbar->btn_width) / 2;
+ 
+ 		WINPR_ASSERT(xfc);
+ 		WINPR_ASSERT(xfc->display);
+ 		LogDynAndXMoveWindow(xfc->log, xfc->display, button->handle, button->x, button->y);
+-		xf_floatbar_event_expose(floatbar);
  	}
++
++	/* Repaint the bar once after all four buttons have been placed; redrawing it
++	 * inside the loop queued four full cairo paints per move. */
++	xf_floatbar_event_expose(floatbar);
  }
  
-+/* RDPFlow custom: the bundled xbm bitmaps are 24x24 but the glyph inside them only
-+ * covers about 9x9 pixels, so scaling the whole bitmap leaves a tiny mark in the
-+ * middle of the button. Find the ink bounding box, expand it by one pixel and map
-+ * that box onto the icon area instead. Bits are 1 for the surrounding box and 0 for
-+ * the glyph; the destination starts as all-ones and only glyph bits are cleared, so
-+ * the icon background always matches the button fill. */
-+static unsigned char* xf_floatbar_scale_icon(const unsigned char* src, int dst_size)
-+{
-+	const int src_size = FLOATBAR_XBM_ICON_SIZE;
-+	const size_t src_stride = (size_t)(src_size + 7) / 8;
-+	const size_t dst_stride = (size_t)(dst_size + 7) / 8;
-+
-+	if (!src || (dst_size <= 0))
-+		return nullptr;
-+
-+	int min_x = src_size;
-+	int max_x = -1;
-+	int min_y = src_size;
-+	int max_y = -1;
-+
-+	for (int y = 0; y < src_size; y++)
-+	{
-+		for (int x = 0; x < src_size; x++)
-+		{
-+			const unsigned char bit =
-+			    (unsigned char)((src[(size_t)y * src_stride + (size_t)(x / 8)] >> (x % 8)) & 0x01);
-+			if (bit == 0) /* glyph pixel */
-+			{
-+				if (x < min_x)
-+					min_x = x;
-+				if (x > max_x)
-+					max_x = x;
-+				if (y < min_y)
-+					min_y = y;
-+				if (y > max_y)
-+					max_y = y;
-+			}
-+		}
-+	}
-+
-+	unsigned char* dst = (unsigned char*)malloc(dst_stride * (size_t)dst_size);
-+	if (!dst)
-+		return nullptr;
-+	memset(dst, 0xff, dst_stride * (size_t)dst_size);
-+
-+	if (max_x < 0)
-+		return dst; /* empty bitmap: plain fill */
-+
-+	const int glyph_w = max_x - min_x + 1;
-+	const int glyph_h = max_y - min_y + 1;
-+	const int span = ((glyph_w > glyph_h) ? glyph_w : glyph_h) + 2; /* 1 px margin */
-+	const int center_x = (min_x + max_x) / 2;
-+	const int center_y = (min_y + max_y) / 2;
-+	const int origin_x = center_x - span / 2;
-+	const int origin_y = center_y - span / 2;
-+
-+	for (int y = 0; y < dst_size; y++)
-+	{
-+		const int sy = origin_y + (int)(((int64_t)y * span) / dst_size);
-+
-+		for (int x = 0; x < dst_size; x++)
-+		{
-+			const int sx = origin_x + (int)(((int64_t)x * span) / dst_size);
-+
-+			if ((sx < 0) || (sy < 0) || (sx >= src_size) || (sy >= src_size))
-+				continue;
-+
-+			const unsigned char bit = (unsigned char)(
-+			    (src[(size_t)sy * src_stride + (size_t)(sx / 8)] >> (sx % 8)) & 0x01);
-+
-+			if (bit == 0)
-+				dst[(size_t)y * dst_stride + (size_t)(x / 8)] &= (unsigned char)~(1u << (x % 8));
-+		}
-+	}
-+
-+	return dst;
-+}
-+
++/* RDPFlow custom: button states follow the same palette as the app: a light
++ * hover disc, a slightly darker pressed disc, and the accent fill when pinned.
++ * The icon is drawn as cairo vectors instead of an X bitmap so it stays crisp at
++ * every DPI. */
  static void xf_floatbar_button_event_expose(xfFloatbar* floatbar, Window window)
  {
  	xfFloatbarButton* button = xf_floatbar_get_button(floatbar, window);
-@@ -597,20 +1143,50 @@
+-	static unsigned char* bits;
+-	GC gc = nullptr;
+-	Pixmap pattern = 0;
+-	xfContext* xfc = floatbar->xfc;
+-
+ 	if (!button)
+ 		return;
+ 
++	xfContext* xfc = floatbar->xfc;
+ 	WINPR_ASSERT(xfc);
+ 	WINPR_ASSERT(xfc->display);
+-	WINPR_ASSERT(xfc->window);
+ 
+-	gc = LogDynAndXCreateGC(xfc->log, xfc->display, button->handle, 0, 0);
+-	floatbar = xfc->window->floatbar;
+-	WINPR_ASSERT(floatbar);
++	Display* display = xfc->display;
++	XWindowAttributes attr = WINPR_C_ARRAY_INIT;
++	if (XGetWindowAttributes(display, button->handle, &attr) == 0)
++		return;
++	const int bw = attr.width;
++	const int bh = attr.height;
++
++	cairo_surface_t* surface =
++	    cairo_xlib_surface_create(display, button->handle, attr.visual, bw, bh);
++	cairo_t* cr = cairo_create(surface);
++	cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE);
++
++	cairo_set_source_rgb(cr, FLOATBAR_COLOR_BACKGROUND);
++	cairo_paint(cr);
++
++	const BOOL pinned = (button->type == XF_FLOATBAR_BUTTON_LOCKED) && floatbar->locked;
++	const double radius = (bw < bh ? bw : bh) / 2.0 - 1.0;
++
++	if (pinned)
++	{
++		cairo_set_source_rgb(cr, FLOATBAR_COLOR_ACCENT);
++		cairo_arc(cr, bw / 2.0, bh / 2.0, radius, 0, 2 * M_PI);
++		cairo_fill(cr);
++	}
++	else if (button->clicked)
++	{
++		cairo_set_source_rgb(cr, FLOATBAR_COLOR_PRESSED);
++		cairo_arc(cr, bw / 2.0, bh / 2.0, radius, 0, 2 * M_PI);
++		cairo_fill(cr);
++	}
++	else if (button->focus)
++	{
++		cairo_set_source_rgb(cr, FLOATBAR_COLOR_HOVER);
++		cairo_arc(cr, bw / 2.0, bh / 2.0, radius, 0, 2 * M_PI);
++		cairo_fill(cr);
++	}
++	cairo_set_operator(cr, CAIRO_OPERATOR_OVER);
++
++	const double icon = bw * 0.78;
++	const double cx = bw / 2.0;
++	const double cy = bh / 2.0;
++	double ir = 0.0;
++	double ig = 0.0;
++	double ib = 0.0;
++	if (pinned)
++	{
++		ir = 0xFF / 255.0;
++		ig = 0xFF / 255.0;
++		ib = 0xFF / 255.0;
++	}
++	else
++	{
++		ir = 0x3B / 255.0;
++		ig = 0x46 / 255.0;
++		ib = 0x55 / 255.0;
++	}
++	double base_r = 0xF8 / 255.0;
++	double base_g = 0xFA / 255.0;
++	double base_b = 0xFD / 255.0;
++	if (pinned)
++	{
++		base_r = 0x35 / 255.0;
++		base_g = 0x84 / 255.0;
++		base_b = 0xE4 / 255.0;
++	}
++	else if (button->clicked)
++	{
++		base_r = 0xD6 / 255.0;
++		base_g = 0xE0 / 255.0;
++		base_b = 0xEE / 255.0;
++	}
++	else if (button->focus)
++	{
++		base_r = 0xE6 / 255.0;
++		base_g = 0xEC / 255.0;
++		base_b = 0xF5 / 255.0;
++	}
+ 
+ 	switch (button->type)
+ 	{
+ 		case XF_FLOATBAR_BUTTON_CLOSE:
+-			bits = close_bits;
++			xf_floatbar_draw_close_icon(cr, cx, cy, icon, ir, ig, ib);
+ 			break;
+ 
+ 		case XF_FLOATBAR_BUTTON_RESTORE:
+-			bits = restore_bits;
++			xf_floatbar_draw_restore_icon(cr, cx, cy, icon, ir, ig, ib, base_r, base_g, base_b);
+ 			break;
+ 
+ 		case XF_FLOATBAR_BUTTON_MINIMIZE:
+-			bits = minimize_bits;
++			xf_floatbar_draw_minimize_icon(cr, cx, cy, icon, ir, ig, ib);
+ 			break;
+ 
+ 		case XF_FLOATBAR_BUTTON_LOCKED:
+-			if (floatbar->locked)
+-				bits = lock_bits;
+-			else
+-				bits = unlock_bits;
+-
++			xf_floatbar_draw_lock(cr, cx, cy, icon, ir, ig, ib, pinned);
+ 			break;
+ 
+ 		default:
  			break;
  	}
  
 -	pattern = XCreateBitmapFromData(xfc->display, button->handle, (const char*)bits,
 -	                                FLOATBAR_BUTTON_WIDTH, FLOATBAR_BUTTON_WIDTH);
-+	{
-+		const int icon_size = floatbar->icon_size;
-+		unsigned char* icon = xf_floatbar_scale_icon(bits, icon_size);
-+
-+		if (!icon)
-+		{
-+			LogDynAndXFreeGC(xfc->log, xfc->display, gc);
-+			return;
-+		}
- 
+-
 -	if (!(button->focus))
 -		LogDynAndXSetForeground(floatbar->xfc->log, xfc->display, gc,
 -		                        xf_floatbar_get_color(floatbar, FLOATBAR_COLOR_BACKGROUND));
-+		pattern = XCreateBitmapFromData(xfc->display, button->handle, (const char*)icon,
-+		                                (unsigned int)icon_size, (unsigned int)icon_size);
-+		free(icon);
-+	}
-+
-+	/* RDPFlow custom: the xbm marks the surrounding box with 1 bits and the glyph
-+	 * with 0 bits, so XCopyPlane paints 1 bits with the GC foreground and the glyph
-+	 * with the GC background. Foreground therefore carries the button fill and
-+	 * background the glyph colour -- the reverse paints a solid dark square. */
-+	const BOOL pinned = (button->type == XF_FLOATBAR_BUTTON_LOCKED) && floatbar->locked;
-+	unsigned long fill = xf_floatbar_get_color(floatbar, FLOATBAR_COLOR_BACKGROUND);
-+
-+	if (pinned)
-+		fill = xf_floatbar_get_color(floatbar, FLOATBAR_COLOR_ACCENT);
-+	else if (button->focus)
-+		fill = xf_floatbar_get_color(floatbar, FLOATBAR_COLOR_HOVER);
-+
-+	/* The button window inherits the session background, which is black; paint the
-+	 * padding around the icon as well so only the glyph is dark. */
-+	LogDynAndXSetForeground(xfc->log, xfc->display, gc, fill);
-+	XFillRectangle(xfc->display, button->handle, gc, 0, 0,
-+	               WINPR_ASSERTING_INT_CAST(uint32_t, floatbar->btn_width),
-+	               WINPR_ASSERTING_INT_CAST(uint32_t, floatbar->btn_width));
-+
-+	LogDynAndXSetForeground(xfc->log, xfc->display, gc, fill);
-+	if (pinned)
-+		LogDynAndXSetBackground(xfc->log, xfc->display, gc,
-+		                        xf_floatbar_get_color(floatbar, FLOATBAR_COLOR_ON_ACCENT));
- 	else
+-	else
 -		LogDynAndXSetForeground(floatbar->xfc->log, xfc->display, gc,
 -		                        xf_floatbar_get_color(floatbar, FLOATBAR_COLOR_BORDER));
-+		LogDynAndXSetBackground(xfc->log, xfc->display, gc,
-+		                        xf_floatbar_get_color(floatbar, FLOATBAR_COLOR_FOREGROUND));
- 
+-
 -	LogDynAndXSetBackground(xfc->log, xfc->display, gc,
 -	                        xf_floatbar_get_color(floatbar, FLOATBAR_COLOR_FOREGROUND));
 -	XCopyPlane(xfc->display, pattern, button->handle, gc, 0, 0, FLOATBAR_BUTTON_WIDTH,
 -	           FLOATBAR_BUTTON_WIDTH, 0, 0, 1);
-+	XCopyPlane(xfc->display, pattern, button->handle, gc, 0, 0, floatbar->icon_size,
-+	           floatbar->icon_size, floatbar->icon_offset, floatbar->icon_offset, 1);
- 	LogDynAndXFreePixmap(xfc->log, xfc->display, pattern);
- 	LogDynAndXFreeGC(xfc->log, xfc->display, gc);
+-	LogDynAndXFreePixmap(xfc->log, xfc->display, pattern);
+-	LogDynAndXFreeGC(xfc->log, xfc->display, gc);
++	cairo_destroy(cr);
++	cairo_surface_flush(surface);
++	cairo_surface_destroy(surface);
  }
-@@ -649,9 +1225,9 @@
+ 
+ static void xf_floatbar_button_event_buttonpress(xfFloatbar* floatbar, const XButtonEvent* event)
+@@ -621,7 +1292,11 @@
+ 	xfFloatbarButton* button = xf_floatbar_get_button(floatbar, event->window);
+ 
+ 	if (button)
++	{
+ 		button->clicked = TRUE;
++		/* Show the pressed disc immediately instead of waiting for the next Expose. */
++		xf_floatbar_button_event_expose(floatbar, button->handle);
++	}
+ }
+ 
+ static void xf_floatbar_button_event_buttonrelease(xfFloatbar* floatbar, const XButtonEvent* event)
+@@ -649,9 +1324,9 @@
  	switch (event->button)
  	{
  		case Button1:
@@ -992,7 +1286,7 @@
  				floatbar->mode = XF_FLOATBAR_MODE_RESIZE_RIGHT;
  			else
  				floatbar->mode = XF_FLOATBAR_MODE_DRAGGING;
-@@ -770,7 +1346,7 @@
+@@ -770,7 +1445,7 @@
  	}
  	else
  	{
@@ -1001,7 +1295,7 @@
  			cursor = XCreateFontCursor(xfc->display, XC_sb_h_double_arrow);
  	}
  
-@@ -885,10 +1461,15 @@
+@@ -885,10 +1560,15 @@
  			else
  				xf_floatbar_button_event_buttonrelease(floatbar, &event->xbutton);
  
@@ -1017,7 +1311,7 @@
  			WINPR_FALLTHROUGH
  		case FocusIn:
  			if (event->xany.window != floatbar->handle)
-@@ -898,6 +1479,7 @@
+@@ -898,6 +1578,7 @@
  
  		case LeaveNotify:
  			floatbar->entered = FALSE;
@@ -1116,7 +1410,6 @@
  
  		if (waitStatus == WAIT_FAILED)
  			break;
-
 --- a/client/X11/xf_reconnect.c
 +++ b/client/X11/xf_reconnect.c
 @@ -17,29 +17,173 @@
@@ -1387,7 +1680,31 @@
  	}
  	return TRUE;
  }
-
+--- a/client/X11/CMakeLists.txt
++++ b/client/X11/CMakeLists.txt
+@@ -35,6 +35,14 @@
+ 
+ find_package(X11 REQUIRED)
+ 
++# RDPFlow custom: the floatbar is painted with cairo (vector icons + real outline
++# text). cairo already comes in through libfreerdp when WITH_CAIRO is on, but the
++# client target needs the cairo-xlib headers and its own link entry.
++find_package(Cairo REQUIRED)
++pkg_check_modules(CAIRO_XLIB REQUIRED cairo-xlib)
++include_directories(SYSTEM ${CAIRO_INCLUDE_DIR})
++include_directories(SYSTEM ${CAIRO_XLIB_INCLUDE_DIRS})
++
+ include_directories(${CMAKE_CURRENT_SOURCE_DIR}/../../resources)
+ include_directories(SYSTEM ${X11_INCLUDE_DIRS})
+ include_directories(SYSTEM ${OPENSSL_INCLUDE_DIR})
+@@ -186,6 +194,7 @@
+ 
+ list(APPEND PUB_LIBS freerdp-client)
+ 
++list(APPEND PRIV_LIBS ${CAIRO_LIBRARIES} ${CAIRO_XLIB_LIBRARIES})
+ list(APPEND PRIV_LIBS m)
+ if(NOT APPLE AND NOT OPENBSD)
+   list(APPEND PRIV_LIBS rt)
 --- a/client/common/client.c
 +++ b/client/common/client.c
 @@ -1530,8 +1530,21 @@

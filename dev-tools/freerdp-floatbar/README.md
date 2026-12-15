@@ -130,6 +130,28 @@ DISPLAY=:99 LD_PRELOAD=/tmp/dpishim.so xfreerdp ... /f    # 修复前 exit 139�
 现态：窗口 picture 用 `ClipByChildren`（离屏 primary 仍是 `IncludeInferiors`，它没有
 子窗口，不受影响）。代价是父窗口绘制多一层子窗口裁剪，面积只有条那么大。
 
+## 视觉：cairo 重绘（圆角胶囊 + 矢量图标 + 轮廓字体）
+旧的连接栏用 X core 原语画：梯形底 + 1px 线框，图标是 24×24 的 xbm 点阵（放大量后
+台阶明显），标题走 core X 字体（`Sans` 在没有 Xft 的路径下只能落到 `fixed` 12px 点阵，
+中文发虚）。2x DPI 下这三样都是硬伤。
+
+现态（`xf_floatbar_draw_surface` / `xf_floatbar_button_event_expose`）：
+- 背景：整条按 `height/2` 圆角做胶囊，1px 边框 `#CED7E5` + 顶部 1.5px 白色高光
+- 图标：cairo 矢量（圆头线帽），锁头/关闭/最小化/还原全部重画；悬停画圆形浅底
+  `#E6ECF5`、按下 `#D6E0EE`、图钉固定态 `#3584E4` 蓝底白图标
+- 标题：`cairo_select_font_face("Sans")` + toy API，按 `cairo_text_extents` 真宽居中，
+  超出可用宽度自动缩字号（不会压到按钮）
+- 布局对称：图钉在左（`FLOATBAR_BUTTON_PAD` 8 逻辑像素），关闭/还原/最小化在右，
+  按钮 26 逻辑像素、间距 2
+- shape 掩码：cairo 直接画进 1-bit X bitmap 时会把任意覆盖率算成不透明（圆角变直角），
+  所以先画到 A8 image surface，按 `>=128` 二值化再 `XCreateBitmapFromData`
+- 新增构建依赖：`cairo-xlib`（CMake 里 `find_package(Cairo REQUIRED)` +
+  `pkg_check_modules(CAIRO_XLIB REQUIRED cairo-xlib)`）；flatpak 清单同步加
+  `-DWITH_CAIRO=ON`（原本只开 FFMPEG/SWSCALE，没开 CAIRO）
+
+判据：800×30 的条四角像素是桌面色（被 shape 裁掉），中心 `#F8FAFD`；hover 按钮
+出现 `#E6ECF5` 圆底；图钉点击后整圆变 `#3584E4` 且图标转白。
+
 ## 打包：客户端必须跟主包一起升，且要断言补丁真在里面
 现象：主包已经是 0.3.20，公司机照样 200% 缩放下 `-11`，栈还是
 `XPutImage ← XCreateBitmapFromData ← xf_floatbar_button_event_expose`。
@@ -144,14 +166,14 @@ DISPLAY=:99 LD_PRELOAD=/tmp/dpishim.so xfreerdp ... /f    # 修复前 exit 139�
 
 判据（两台机器都该一致）：
 ```bash
-rpm -q rdpflow rdpflow-freerdp-floatbar          # 主包 ≥ 0.3.27，客户端 ≥ 3.33.1-10
+rpm -q rdpflow rdpflow-freerdp-floatbar          # 主包 ≥ 0.3.27，客户端 ≥ 3.33.1-14
 strings -a /opt/freerdp-floatbar/bin/xfreerdp | grep rdpflow-floatbar-stamp
 # rdpflow-floatbar-stamp:10
 ldd /opt/freerdp-floatbar/lib64/libfreerdp-client3.so.3 | grep libpulse   # 3.33.1-6 起有
 sha256sum /opt/freerdp-floatbar/bin/xfreerdp     # 与本地验证过的一致
 ```
 客户端日志里同一行带尺寸，可直接判断 dpi 有没有生效：
-`[create_floatbar]: rdpflow-floatbar-stamp:13 bar=1600x60 button=52 icon=36 dpi=2.00`
+`[create_floatbar]: rdpflow-floatbar-stamp:14 bar=1600x60 button=52 dpi=2.00`
 
 ## 必须开 WITH_CAIRO=ON
 rdpflow 的默认画质档位下发 `/smart-sizing:on`（客户端智能缩放）。如果定制版
@@ -209,7 +231,7 @@ xwininfo -root -tree
 #   [client_auto_reconnect_do]: Auto reconnect cancelled
 # 服务端恢复：继续重试并重连，日志不应出现 Auto reconnect cancelled
 ```
-构建号 `rdpflow-floatbar-stamp:13`，`%check` 会断言它真的在二进制里。
+构建号 `rdpflow-floatbar-stamp:14`，`%check` 会断言它真的在二进制里。
 
 ## 构建（Fedora 45）
 ```bash
