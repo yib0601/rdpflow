@@ -37,6 +37,14 @@ if [ ! -d "$source_dir" ]; then
     tar -xzf "$tarball" -C "$project_dir/build"
 fi
 
+# FreeRDP 的 cmake 版本来自 GetProjectVersion.cmake：优先读源码树的 .source_tag，
+# 否则用 git describe --exact-match。源码解压在 rdpflow/build/ 下，向上就能找到
+# rdpflow 的 .git；CI 里从 tag 构建时 git describe 返回 v0.3.31，被解析成
+# 3.33.1 之外的版本（major=0、so 版本 0.3.31），产出 libfreerdp0.so.0.3.31
+# 而非 libfreerdp3.so.3，install 阶段就找不到库。写入 .source_tag 固定版本，
+# 彻底隔离宿主 git；无条件写，缓存树也纠正。
+printf '%s' "$freerdp_version" > "$source_dir/.source_tag"
+
 # 补丁头是 a/client/X11/... 形式，-p1 直接打。已经打过补丁的缓存源码树跳过。
 if ! grep -q 'RDPFLOW_FLOATBAR_STAMP' "$source_dir/client/X11/xf_floatbar.c"; then
     patch -p1 -d "$source_dir" < "$project_dir/dev-tools/freerdp-floatbar/floatbar.patch"
