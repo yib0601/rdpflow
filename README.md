@@ -176,7 +176,7 @@ AppImage 另走 `scripts/verify-appimage.sh` 在裸容器里验——开发机�
 | 自适应画布 | 默认 `窗口分辨率 = 自动`：按主显示器尺寸（HiDPI 再乘缩放因子）算远程画布，扣掉窗口边框；`远程桌面缩放 = 自动` 时按本机缩放因子下发 `/scale-desktop`，远程字号与本地观感一致 |
 | 默认值 | 「连接配置」八项由 `models.EXPERIENCE_DEFAULTS` 统一定义，新建连接直接套用；详情页与编辑器都能一键恢复默认，编辑器还能把当前配置存为新的全局默认 |
 | 画质档位 | `balanced` / `performance` / `quality` / `compatibility`（兼容模式回退 `-gfx` + GDI） |
-| 重定向 | 剪贴板、音频输出模式（`/audio-mode`）、麦克风输入（`/microphone`，默认开启）、本地共享目录（`/drive`） |
+| 重定向 | 剪贴板、音频输出模式（`/audio-mode`）、麦克风输入（`/microphone`，默认开启；可在连接配置里选本机输入设备，下发 `/microphone:sys:pulse,dev:<输入源>`）、本地共享目录（`/drive`） |
 | RD Gateway | 网关地址、端口、网关凭据，`type:auto` |
 | 证书策略 | `tofu` / `deny` / `ignore`，对应 FreeRDP `/cert:` |
 | 会话诊断 | 实时 FreeRDP 日志面板、一键复制、主动断开 |

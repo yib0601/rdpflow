@@ -207,6 +207,30 @@ class ArgumentTests(unittest.TestCase):
         sent = [item for item in arguments if item.startswith("/microphone")]
         self.assertEqual(sent, ["/microphone"])
 
+    def test_selected_microphone_device_uses_pulse_source(self):
+        """选了输入设备就显式走 pulse 后端，dev: 是输入源名称。"""
+        profile = Connection(
+            host="192.0.2.10",
+            microphone_device="alsa_input.pci-0000_03_00.6.analog-stereo",
+        )
+        arguments = build_arguments(profile, None)
+        sent = [item for item in arguments if item.startswith("/microphone")]
+        self.assertEqual(
+            sent, ["/microphone:sys:pulse,dev:alsa_input.pci-0000_03_00.6.analog-stereo"]
+        )
+
+    def test_microphone_device_is_ignored_when_microphone_is_off(self):
+        profile = Connection(
+            host="192.0.2.10", microphone=False, microphone_device="mic_denoise"
+        )
+        sent = [item for item in build_arguments(profile, None) if item.startswith("/microphone")]
+        self.assertEqual(sent, [])
+
+    def test_invalid_microphone_device_is_rejected(self):
+        profile = Connection(host="192.0.2.10", microphone_device="mic,dev:other")
+        with self.assertRaises(FreeRDPError):
+            build_arguments(profile, None)
+
 
 class LauncherTests(unittest.TestCase):
     def test_stop_escalates_to_kill_after_timeout(self):

@@ -225,6 +225,9 @@ class Connection:
     fullscreen_bar: bool = True
     clipboard: bool = bool(EXPERIENCE_DEFAULTS["clipboard"])
     microphone: bool = bool(EXPERIENCE_DEFAULTS["microphone"])
+    # 留空 = 自动（跟随系统默认输入源）；否则是 PulseAudio / PipeWire 的输入源名称。
+    # 设备名属于本机硬件，不放进全局默认，只跟连接走。
+    microphone_device: str = ""
     audio_mode: str = DEFAULT_AUDIO_MODE
     shared_folder: str = ""
     share_name: str = "Transfer"
@@ -247,6 +250,9 @@ class Connection:
             self.certificate_mode = DEFAULT_CERTIFICATE_MODE
         if self.audio_mode not in AUDIO_MODES:
             self.audio_mode = DEFAULT_AUDIO_MODE
+        self.microphone_device = (
+            self.microphone_device.strip() if isinstance(self.microphone_device, str) else ""
+        )
         self.normalize_experience()
 
     def normalize_experience(self) -> None:
@@ -328,6 +334,12 @@ class Connection:
             errors["host"] = str(error)
         if not 1 <= self.gateway_port <= 65535:
             errors["gateway_port"] = _("网关端口必须在 1–65535 之间")
+        # 设备名拼进 /microphone:sys:pulse,dev:<name>：逗号会被 FreeRDP 当成
+        # 下一个附加参数，引号会破坏它自己的参数解析，控制字符直接拒绝。
+        if self.microphone_device and any(
+            character in self.microphone_device for character in ',"\n\r'
+        ):
+            errors["microphone_device"] = _("麦克风设备名称包含不支持的字符")
         if self.shared_folder:
             if not re.fullmatch(r"[A-Za-z0-9_-]+", self.share_name):
                 errors["share_name"] = _("共享名称只能包含字母、数字、下划线和连字符")

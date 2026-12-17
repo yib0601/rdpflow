@@ -22,7 +22,7 @@ Kerberos、ICU、cairo 等系统依赖。旧的 `rdpflow-freerdp-floatbar` 伴�
 ```bash
 /opt/freerdp-floatbar/bin/xfreerdp --version     # 3.33.1
 strings -a /opt/freerdp-floatbar/bin/xfreerdp | grep rdpflow-floatbar-stamp
-# rdpflow-floatbar-stamp:15
+# rdpflow-floatbar-stamp:16
 ldd /opt/freerdp-floatbar/bin/xfreerdp | grep 'not found'   # 应无输出
 rdpflow --self-check | grep floatbar_stamp
 ```

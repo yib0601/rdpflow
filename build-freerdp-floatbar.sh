@@ -15,7 +15,7 @@ project_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 prefix_out="${1:?usage: build-freerdp-floatbar.sh OUTPUT_PREFIX}"
 
 freerdp_version="${FREERDP_VERSION:-3.33.1}"
-stamp="${RDPFLOW_FLOATBAR_STAMP:-rdpflow-floatbar-stamp:15}"
+stamp="${RDPFLOW_FLOATBAR_STAMP:-rdpflow-floatbar-stamp:16}"
 source_dir="${FREERDP_SRC:-$project_dir/build/FreeRDP-$freerdp_version}"
 build_dir="${FREERDP_BUILD_DIR:-$project_dir/build/freerdp-$freerdp_version-build}"
 tarball="$project_dir/build/FreeRDP-$freerdp_version.tar.gz"

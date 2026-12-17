@@ -9,7 +9,7 @@
 Name:           rdpflow
 # 版本号可被 build-rpm.sh 的 --define "version <v>" 覆盖；未传时用这里的默认值。
 # 写死会导致「源码已经 0.3.20、打出来的包还是 0.3.17」，装完行为与源码不符。
-Version:        %{!?version:0.3.32}%{?version}
+Version:        %{!?version:0.3.33}%{?version}
 # 构建号由 build-rpm.sh 通过 --define build_release=<n> 传入（RELEASE 环境变量），
 # 未传时回到 1。用自定义宏名而不是 rpm 内建的 release 宏：后者被 --define 时
 # 直接报「宏中存在空内容」，构建中断。
@@ -20,7 +20,7 @@ Summary:        Native Linux RDP connection workspace
 # 定制 FreeRDP 客户端的构建输出（bin/ 与 lib64/），由 build-freerdp-floatbar.sh
 # 生成后通过 --define "freerdp_prefix <目录>" 传入；未传时沿用已安装的 /opt 前缀。
 %{!?freerdp_prefix:%global freerdp_prefix /opt/freerdp-floatbar}
-%global floatbar_version 3.33.1-15
+%global floatbar_version 3.33.1-16
 
 License:        GPL-3.0-or-later
 URL:            https://github.com/yib0601/rdpflow
@@ -120,8 +120,8 @@ done
 %check
 python3 -m unittest discover -s tests -p 'test_*.py' -v
 # 装箱前确认二进制确实带当前补丁的构建标记，防止旧二进制冒名顶替。
-strings -a %{buildroot}/opt/freerdp-floatbar/bin/xfreerdp | grep -F 'rdpflow-floatbar-stamp:15' >/dev/null || {
-    echo 'ERROR: 内置 xfreerdp 不含 rdpflow-floatbar-stamp:15，先重编定制客户端' >&2
+strings -a %{buildroot}/opt/freerdp-floatbar/bin/xfreerdp | grep -F 'rdpflow-floatbar-stamp:16' >/dev/null || {
+    echo 'ERROR: 内置 xfreerdp 不含 rdpflow-floatbar-stamp:16，先重编定制客户端' >&2
     exit 1
 }
 # 自检只读环境、不开窗口，能在 %check 里跑：比装完才发现缺 typelib 便宜得多。
@@ -160,6 +160,17 @@ fi
 /opt/freerdp-floatbar/lib64/libwinpr3.so.3.33.1
 
 %changelog
+* Thu Dec 17 2026 RDPFlow contributors <yib0601@qq.com> - 0.3.33-1
+- Add a per-connection microphone input device selector. "Auto" keeps the bare
+  /microphone (system default input); a pinned device sends
+  /microphone:sys:pulse,dev:<source> on Linux (PulseAudio / PipeWire). The stored
+  device survives reopen even when it is currently unavailable, and names with
+  delimiters or control characters are rejected.
+- Make the fullscreen connection-bar reveal smooth: render the bar once at its
+  visible position and only move/blit it while sliding, and replace the 180 ms
+  ease-out cubic with a critically damped spring on a 16 ms cadence. Requires
+  rdpflow-freerdp-floatbar >= 3.33.1-16 (rdpflow-floatbar-stamp:16).
+
 * Tue Dec 15 2026 RDPFlow contributors <yib0601@qq.com> - 0.3.32-1
 - Fix dependency-resolution failure on Fedora/el9: the bundled xfreerdp was
   built on Ubuntu 24.04 with FUSE clipboard file copy and system ICU enabled,

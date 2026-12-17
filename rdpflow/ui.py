@@ -18,6 +18,7 @@ from .dialogs import (
     DESKTOP_SCALE_LABELS,
     DISPLAY_LABELS,
     EXPERIENCE_LABELS,
+    MICROPHONE_DEVICE_HINT,
     MICROPHONE_HINT,
     QUALITY_LABELS,
     RESOLUTION_LABELS,
@@ -27,6 +28,7 @@ from .dialogs import (
     ExperienceRows,
     PasswordDialog,
     QuickConnectDialog,
+    microphone_device_row,
 )
 from .freerdp import (
     EXIT_CRASHED,
@@ -779,7 +781,6 @@ class RDPFlowWindow(Adw.ApplicationWindow):
         for field_name, tooltip in (
             ("clipboard", ""),
             ("microphone", MICROPHONE_HINT),
-            ("auto_reconnect", _("断开后自动重试，最多 5 次")),
         ):
             switch = rows.switch(field_name, EXPERIENCE_LABELS[field_name], tooltip)
             switch.connect(
@@ -789,6 +790,34 @@ class RDPFlowWindow(Adw.ApplicationWindow):
                 ),
             )
             experience.append(switch)
+        # 输入设备紧跟「共享麦克风」；关掉共享时整行置灰，但保留已选设备，
+        # 下次重新打开开关不用再选一遍。
+        device_row, device_values = microphone_device_row(profile.microphone_device)
+        device_row.set_tooltip_text(MICROPHONE_DEVICE_HINT)
+        device_row.set_sensitive(profile.microphone)
+        device_row.connect(
+            "notify::selected",
+            lambda widget, _pspec: self.update_microphone_device(
+                device_values[widget.get_selected()]
+                if 0 <= widget.get_selected() < len(device_values)
+                else ""
+            ),
+        )
+        rows.switches["microphone"].connect(
+            "notify::active",
+            lambda widget, _pspec: device_row.set_sensitive(widget.get_active()),
+        )
+        experience.append(device_row)
+        auto_reconnect = rows.switch(
+            "auto_reconnect", EXPERIENCE_LABELS["auto_reconnect"], _("断开后自动重试，最多 5 次")
+        )
+        auto_reconnect.connect(
+            "notify::active",
+            lambda widget, _pspec: self.update_experience(
+                "auto_reconnect", widget.get_active()
+            ),
+        )
+        experience.append(auto_reconnect)
         restore = Adw.ActionRow()
         restore.set_title(_("恢复默认"))
         restore.set_subtitle(_("把这一组配置项还原成全局默认值"))
@@ -896,6 +925,16 @@ class RDPFlowWindow(Adw.ApplicationWindow):
             self._syncing_experience = False
         self.persist()
         self.refresh_sidebar()
+
+    def update_microphone_device(self, value: str) -> None:
+        """详情页改麦克风输入设备：只跟本连接走，不进全局默认。"""
+        profile = self.selected_connection()
+        if not profile or self._syncing_experience:
+            return
+        if profile.microphone_device == value:
+            return
+        profile.microphone_device = value
+        self.persist()
 
     def restore_experience_defaults(self, profile: Connection) -> None:
         profile.apply_defaults(self.store.defaults)

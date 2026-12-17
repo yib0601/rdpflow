@@ -339,11 +339,19 @@ def build_arguments(
     # 音频输入与音频输出是两条独立通道：/audio-mode 只管远程声音往哪播，
     # 远程 Windows 能不能看到「远程音频输入」这台录音设备只看有没有 /microphone。
     # 不下发这一项时，远程「设置 → 系统 → 声音 → 输入」里就是"无法找到输入设备"。
-    # 不带参数时 FreeRDP 自己按可用后端依次尝试（Linux: pulse → oss → alsa，
-    # Windows: winmm），本机一个录音设备都没有时它只记一行日志、不注册通道，
-    # 会话照常建立，所以默认开着的失败面很小。
+    # 没选设备时保持裸 /microphone：FreeRDP 自己按可用后端依次尝试
+    # （Linux: pulse → oss → alsa，Windows: winmm），用系统默认输入源，且本机
+    # 一个录音设备都没有时它只记一行日志、不注册通道，会话照常建立。
+    # 选了设备就显式走 pulse 后端：audin 的 dev: 参数就是输入源名称，
+    # 由 libpulse 按名字连接（PipeWire 的 pulse 兼容层同样认）。Windows 的
+    # winmm 后端固定用 WAVE_MAPPER、忽略 dev，所以只在 Linux 下发。
     if connection.microphone:
-        arguments.append("/microphone")
+        if connection.microphone_device and sys.platform.startswith("linux"):
+            arguments.append(
+                f"/microphone:sys:pulse,dev:{connection.microphone_device}"
+            )
+        else:
+            arguments.append("/microphone")
     if connection.wallpaper:
         arguments.append("+wallpaper")
     else:

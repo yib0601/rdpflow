@@ -53,6 +53,12 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="0.3.33" date="2026-12-17">
+      <description>
+        <p>Each connection can now pick which local microphone is shared with the remote desktop. Auto follows the system default input; a pinned device is sent as /microphone:sys:pulse,dev:&lt;source&gt; on Linux (PulseAudio / PipeWire). The choice is stored per connection, is kept even when the device is temporarily unavailable, and names containing parameter delimiters are rejected.</p>
+        <p>The fullscreen connection bar now reveals smoothly: the bar is rendered once and cached, sliding only moves and blits it, and a critically damped spring replaces the old ease-out cubic so the animation holds a steady 16 ms cadence on 2x DPI. Requires rdpflow-freerdp-floatbar &gt;= 3.33.1-16.</p>
+      </description>
+    </release>
     <release version="0.3.32" date="2026-12-15">
       <description>
         <p>Fixed the dependency-resolution failure that prevented the 0.3.31 RPM from installing on Fedora/el9. The bundled xfreerdp was built on Ubuntu 24.04 with FUSE clipboard file copy and system ICU enabled, so libfreerdp-client3 required libfuse3.so.3 and libwinpr3 required libicuuc.so.74, neither of which exists on the target systems. The bundled client now disables FUSE and uses the built-in Unicode conversion, dropping both version-sensitive dependencies.</p>

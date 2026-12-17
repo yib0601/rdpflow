@@ -57,6 +57,21 @@ class ConnectionTests(unittest.TestCase):
         profile = Connection(host="[2001:db8::2]:3390")
         self.assertEqual(profile.endpoint, "[2001:db8::2]:3390")
 
+    def test_microphone_device_round_trips_with_connection(self):
+        profile = Connection(host="desktop.example", microphone_device="mic_denoise")
+        restored = Connection.from_dict(profile.to_dict())
+        self.assertEqual(restored.microphone_device, "mic_denoise")
+        self.assertNotIn("microphone_device", EXPERIENCE_DEFAULTS)
+
+    def test_missing_microphone_device_defaults_to_auto(self):
+        profile = Connection.from_dict({"host": "desktop.example"})
+        self.assertEqual(profile.microphone_device, "")
+
+    def test_rejects_microphone_device_with_parser_delimiters(self):
+        for device in ("mic,dev:other", 'mic"x', "mic\nx"):
+            profile = Connection(host="desktop.example", microphone_device=device)
+            self.assertIn("microphone_device", profile.validate(), device)
+
 
 class ExperienceDefaultsTests(unittest.TestCase):
     def test_new_connection_uses_shipped_defaults(self):

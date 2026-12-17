@@ -183,7 +183,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends ./dist/*.deb
           rdpflow --version
           rdpflow --self-check | tee /tmp/self-check.json
-          grep -q '"floatbar_stamp": "rdpflow-floatbar-stamp:15"' /tmp/self-check.json
+          grep -q '"floatbar_stamp": "rdpflow-floatbar-stamp:16"' /tmp/self-check.json
           python3 -c 'import sys; sys.path.insert(0, "/usr/lib"); import rdpflow; print(rdpflow.__version__)'
 
       - name: Self-check the built rpm
@@ -198,7 +198,7 @@ jobs:
           sudo dnf install -y dist/*.rpm
           rdpflow --version
           rdpflow --self-check | tee /tmp/self-check.json
-          grep -q '"floatbar_stamp": "rdpflow-floatbar-stamp:15"' /tmp/self-check.json
+          grep -q '"floatbar_stamp": "rdpflow-floatbar-stamp:16"' /tmp/self-check.json
 
       - name: Install FreeRDP for the portable check
         if: matrix.kind == 'portable'
@@ -625,7 +625,7 @@ jobs:
           rdpflow --version
           # 自检在这里必须全绿：客户端由主包内置。
           rdpflow --self-check | tee /tmp/self-check.json
-          grep -q '"floatbar_stamp": "rdpflow-floatbar-stamp:15"' /tmp/self-check.json
+          grep -q '"floatbar_stamp": "rdpflow-floatbar-stamp:16"' /tmp/self-check.json
           python3 - <<'PY'
           import sys
           sys.path.insert(0, "${{ matrix.bindir }}")

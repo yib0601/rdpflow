@@ -1,6 +1,6 @@
 Name:           rdpflow-freerdp-floatbar
 Version:        3.33.1
-Release:        15%{?dist}
+Release:        16%{?dist}
 Summary:        Custom FreeRDP X11 client with light flat oversized floatbar for RDPFlow
 License:        Apache-2.0
 URL:            https://github.com/FreeRDP/FreeRDP
@@ -33,8 +33,8 @@ done
 # 这个包的 %%install 直接从已装好的 /opt 取件：只要 /opt 里还是上次没重编的
 # 二进制，打出来的包就会顶着新构建号发旧代码（公司机 3.33.1-2 就是这么漏的）。
 # 补丁在 create_floatbar() 里打了一行 stamp，装箱前先确认它真的在。
-strings -a %{buildroot}/opt/freerdp-floatbar/bin/xfreerdp | grep -q 'rdpflow-floatbar-stamp:15' || {
-  echo 'ERROR: /opt/freerdp-floatbar/bin/xfreerdp 不含 floatbar stamp 15，先在源码树里重编再打包' >&2
+strings -a %{buildroot}/opt/freerdp-floatbar/bin/xfreerdp | grep -q 'rdpflow-floatbar-stamp:16' || {
+  echo 'ERROR: /opt/freerdp-floatbar/bin/xfreerdp 不含 floatbar stamp 16，先在源码树里重编再打包' >&2
   exit 1
 }
 
@@ -48,6 +48,16 @@ strings -a %{buildroot}/opt/freerdp-floatbar/bin/xfreerdp | grep -q 'rdpflow-flo
 /opt/freerdp-floatbar/lib64/libwinpr3.so.3.33.1
 
 %changelog
+* Thu Dec 17 2026 RDPFlow contributors <yib0601@qq.com> - 3.33.1-16
+- Make the connection-bar reveal smooth: cache the rendered bar (glass
+  backdrop, title, buttons) at its visible position and only move/blit it while
+  it slides, instead of re-sampling XGetImage, blurring and re-rasterising at 2x
+  on every frame. The 2x DPI slide now runs at ~60 fps instead of a few jumps.
+- Replace the 180 ms ease-out cubic with a critically damped spring evaluated
+  from wall-clock time: frames keep a steady 16 ms cadence, an interrupted show
+  or hide keeps position and velocity instead of jumping, and the window has no
+  server-side background erase so newly exposed rows do not flash black.
+- Bump the build stamp to rdpflow-floatbar-stamp:16 and assert it in %check.
 * Tue Dec 15 2026 RDPFlow contributors <yib0601@qq.com> - 3.33.1-15
 - Give the connection bar a frosted-glass material: sample the remote desktop
   pixels behind the bar from the offscreen primary pixmap, blur them (separable

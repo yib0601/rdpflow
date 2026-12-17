@@ -101,17 +101,29 @@ DISPLAY=:99 LD_PRELOAD=/tmp/dpishim.so xfreerdp ... /f    # 修复前 exit 139�
    `XQueryPointer` 返回的是被 warp 的点，但那种模式不存在"鼠标贴屏幕顶部"的语义，
    桌面会话都是绝对模式。
 4. **位移方式**。上游每个事件把条挪 1px，每个事件都 `XMoveWindow` + 全量重绘，
-   看上去就是闪 + 抖。现态是 180ms 的 ease-out cubic 滑动，客户端主循环按
-   `xf_floatbar_next_timeout()` 唤醒下一帧（动画中 16ms 一帧；空闲时 250ms 轮询），
-   只有整数像素变化时才 `XMoveWindow`，每帧 `XFlush`，shape 掩码按尺寸缓存。
+   看上去就是闪 + 抖。现态是对临界阻尼弹簧的解析解
+   `y(t) = target + (a + b t) * exp(-omega t)`（`omega = 24/s`）：从静止出发、无过冲，
+   悬停目标中途翻转时按当前位移和速度续算，不会跳变。帧由客户端主循环的
+   `xf_floatbar_next_timeout()` 按 16ms 节拍唤醒（空闲 250ms 轮询）；事件回调只改
+   目标，不在中途抢帧。只有整数像素变化时才 `XMoveWindow` + `XFlush`。
+5. **每帧重绘太重**。每一帧都 `XGetImage` 采样会话窗口下面的远端桌面、两遍盒式
+   模糊、再以 2× 画布重栅格化并缩回窗口；2x DPI 下条是 1600×60，单帧成本让
+   滑动只剩几次跳变（Xvfb + shadow 3072×1920、dpi=2 实测：`-60 → -45 → -5 → 0`，
+   间隔 80–100ms）。现态把整条（玻璃背景、标题、按钮）在可见静止位置渲染一次，
+   缓存成 ARGB32 图像；滑出/收起时窗口只 `XMoveWindow`，Expose 只做缓存 blit。
+   标题、按钮状态、尺寸、悬停态、桌面在条下重绘时让缓存失效并重画一次；滑出前
+   用当前桌面先渲染一次，滑动途中远端重绘只做标记，停稳后再补画。条窗口不设
+   X 背景（`background_pixmap=None`），新露出的行不会被服务器先清成黑色。
 
 现态行为：
 - `sticky:off,default:hidden`：创建后先露 1.4 秒（让用户知道有这条），然后滑回
   `y=-height`；鼠标 `root_y <= hot_zone`（6 逻辑像素）滑出
 - 鼠标在条上（Enter）或拖拽/缩放中保持显示；离开后 420ms 滑回
 - 图钉按钮切 `locked`：固定时条常驻，按钮填蓝、图标转白；再点恢复自动隐藏
-- 判据（真实 Xwayland，3072×1920、dpi=2）：条 `1600x60+736`，悬停时 y 从
-  `-60` 经 `-45/-30/-14/-8/-2` 到 `0`，离开 420ms 后回到 `-60`
+- 判据（Xvfb + shadow，3072×1920、Xft.dpi=192）：条 `1600x60+736`，悬停时 y
+  从 `-60` 逐帧走到 `0`，帧间隔约 16ms（偶有 30ms 调度延迟），全程约 270ms；
+  离开 420ms 后逐帧回到 `-60`；隐藏途中把指针移回顶部，y 在 `-40` 处反向连续
+  回到 `0`，无跳位。对照旧版同一环境只有 `-60 → -45 → -5 → 0` 三跳
 - 判据：会话从 1024×768 变到 3072×1920 后，`--self-check` 日志里应出现
   `relayout 1600x60 at 736`（debug 级）
 - 暴露时释放 shape pixmap（上游每次重绘都泄漏一个 width×height 位图）
@@ -169,12 +181,12 @@ DISPLAY=:99 LD_PRELOAD=/tmp/dpishim.so xfreerdp ... /f    # 修复前 exit 139�
 ```bash
 rpm -q rdpflow                                  # 主包（DEB 用 dpkg -s rdpflow）
 strings -a /opt/freerdp-floatbar/bin/xfreerdp | grep rdpflow-floatbar-stamp
-# rdpflow-floatbar-stamp:15
-rdpflow --self-check | grep floatbar_stamp      # "rdpflow-floatbar-stamp:15"
+# rdpflow-floatbar-stamp:16
+rdpflow --self-check | grep floatbar_stamp      # "rdpflow-floatbar-stamp:16"
 ldd /opt/freerdp-floatbar/lib64/libfreerdp-client3.so.3 | grep libpulse   # 3.33.1-6 起有
 ```
 客户端日志里同一行带尺寸，可直接判断 dpi 有没有生效：
-`[create_floatbar]: rdpflow-floatbar-stamp:15 bar=1600x60 button=52 dpi=2.00`
+`[create_floatbar]: rdpflow-floatbar-stamp:16 bar=1600x60 button=52 dpi=2.00`
 
 ## 必须开 WITH_CAIRO=ON
 rdpflow 的默认画质档位下发 `/smart-sizing:on`（客户端智能缩放）。如果定制版
@@ -232,7 +244,7 @@ xwininfo -root -tree
 #   [client_auto_reconnect_do]: Auto reconnect cancelled
 # 服务端恢复：继续重试并重连，日志不应出现 Auto reconnect cancelled
 ```
-构建号 `rdpflow-floatbar-stamp:15`，`%check` 会断言它真的在二进制里。
+构建号 `rdpflow-floatbar-stamp:16`，`%check` 会断言它真的在二进制里。
 
 ## 构建（Fedora 45）
 ```bash
@@ -270,11 +282,12 @@ tarball 编一份 `xfreerdp3` 装进 `/app/bin`，而 `find_freerdp()` 的首选
 的沙箱只有 `--filesystem=home`，看不到 `/opt/freerdp-floatbar`，主机侧装什么都
 影响不到它。
 
-## 实测（2026-12-08，Xvfb 1920×1080 + freerdp-shadow-cli）
-- 自适应：1920 宽 1x → bar `800x30+560`；真实 3072 宽 2x → `1600x60+736`（逻辑 800×30）
-- 默认隐藏：会话起来先显示 1.4s，随后 `xwininfo` 读到 y=-56
-- 悬停：鼠标移到 y=3 后 y 依次 -56→-42→-28→-13→-8→-2→0（180ms 缓动）
-- 离开：鼠标离开后 420ms 内保持 0，随后回到 -56
+## 实测（Xvfb + freerdp-shadow-cli；2026-12-17 测弹簧+缓存版）
+- 自适应：1920 宽 1x → bar `800x30+560`；Xft.dpi=192 时 3072 宽 → `1600x60+736`
+- 默认隐藏：会话起来先显示 1.4s，随后 `xwininfo` 读到 y=-30/-60
+- 悬停：y 每 15–17ms 前进一步，1x 下 -30→0 约 240ms，2x 下 -60→0 约 270ms；
+  隐藏途中指针回到顶部时在 -40（2x）反向连续回 0
+- 离开：鼠标离开后 420ms 内保持 0，随后逐帧回到 -30/-60
 - 固定：点图钉后鼠标移开 1.2s 仍为 0；再点一次 1.2s 后回到 -56
 - 抓指针后照样生效：先在远程区点击（触发 XGrabPointer）再悬停，显隐一致
 - 仅全屏：窗口模式（无 /f）下 X 树无 bar 窗口

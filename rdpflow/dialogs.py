@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections import Counter
 from typing import Callable
 
 import gi
@@ -8,6 +9,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gio, GLib, Gtk
 
+from .audio import AUTO_MICROPHONE_DEVICE, AudioInputDevice, list_audio_input_devices
 from .i18n import _
 from .layout import dialog_height, dialog_width
 from .models import (
@@ -49,6 +51,13 @@ EXPERIENCE_LABELS = {
 MICROPHONE_HINT = _(
     "把本机麦克风共享给远程：远程「设置 → 声音 → 输入」里会出现一台远程音频输入设备。"
     "与上面的「音频」（远程声音往哪播）互不影响。"
+)
+
+# 远程端始终只看到一台「远程音频输入」设备，想换本机麦克风只能在连接前指定输入源。
+MICROPHONE_DEVICE_HINT = _(
+    "选择把本机哪个录音设备共享给远程。"
+    "「自动」跟随系统默认输入设备；固定设备按 PulseAudio / PipeWire 的输入源名称下发。"
+    "远程端始终只看到一台「远程音频输入」设备。"
 )
 
 
@@ -206,6 +215,42 @@ def combo_row(
     row.set_model(Gtk.StringList.new([labels[value] for value in values]))
     row.set_selected(values.index(selected) if selected in values else 0)
     return row
+
+
+def microphone_device_row(
+    selected: str, devices: list[AudioInputDevice] | None = None
+) -> tuple[Adw.ComboRow, list[str]]:
+    """麦克风输入设备下拉；返回值里的字符串列表与下拉项一一对应。
+
+    第 0 项永远是「自动」（存空串，下发裸 /microphone）。已保存但当前枚举不到
+    的设备追加在末尾并显式标出，不能让一次重开对话框就悄悄把用户的选择丢掉。
+    """
+    if devices is None:
+        devices = list_audio_input_devices()
+    duplicate_labels = Counter(device.label for device in devices)
+    values: list[str] = [AUTO_MICROPHONE_DEVICE]
+    default_device = next((device for device in devices if device.is_default), None)
+    if default_device is not None:
+        # 只带设备名：「系统默认」四个字加上去，详情页那点宽度就要省略号了。
+        labels = [_("自动（{device}）").format(device=default_device.label)]
+    else:
+        labels = [_("自动（跟随系统默认）")]
+    for device in devices:
+        if device.name in values:
+            continue
+        label = device.label
+        if duplicate_labels[device.label] > 1:
+            label = f"{label}（{device.name}）"
+        values.append(device.name)
+        labels.append(label)
+    if selected and selected not in values:
+        values.append(selected)
+        labels.append(_("已保存的设备（当前不可用）：{device}").format(device=selected))
+    row = Adw.ComboRow()
+    row.set_title(_("麦克风输入设备"))
+    row.set_model(Gtk.StringList.new(labels))
+    row.set_selected(values.index(selected) if selected in values else 0)
+    return row, values
 
 
 def spin_row(title: str, value: int, lower: int, upper: int) -> Adw.SpinRow:
@@ -497,6 +542,16 @@ class ConnectionEditorDialog(Adw.Dialog):
             "microphone", EXPERIENCE_LABELS["microphone"], MICROPHONE_HINT
         )
         experience.add(self.microphone)
+        self.microphone_device, self.microphone_device_values = microphone_device_row(
+            connection.microphone_device
+        )
+        self.microphone_device.set_tooltip_text(MICROPHONE_DEVICE_HINT)
+        self.microphone_device.set_sensitive(connection.microphone)
+        self.microphone.connect(
+            "notify::active",
+            lambda widget, _pspec: self.microphone_device.set_sensitive(widget.get_active()),
+        )
+        experience.add(self.microphone_device)
         self.wallpaper = Adw.SwitchRow()
         self.wallpaper.set_title(_("显示远程壁纸"))
         self.wallpaper.set_active(connection.wallpaper)
@@ -635,6 +690,12 @@ class ConnectionEditorDialog(Adw.Dialog):
         payload = dict(self.experience_rows.options)
         payload["audio_mode"] = AUDIO_MODES[self.audio_mode.get_selected()]
         payload["wallpaper"] = self.wallpaper.get_active()
+        device_index = self.microphone_device.get_selected()
+        payload["microphone_device"] = (
+            self.microphone_device_values[device_index]
+            if 0 <= device_index < len(self.microphone_device_values)
+            else AUTO_MICROPHONE_DEVICE
+        )
         return payload
 
     def validate_and_save(self) -> None:

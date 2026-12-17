@@ -1,6 +1,6 @@
 --- a/client/X11/xf_floatbar.c
 +++ b/client/X11/xf_floatbar.c
-@@ -21,28 +21,53 @@
+@@ -21,28 +21,55 @@
  #include <X11/extensions/shape.h>
  #include <X11/cursorfont.h>
  
@@ -35,7 +35,7 @@
 +/* RDPFlow custom: build stamp. It ends up both in `strings` output and in the
 + * client log, so packaging can assert that the binary it is about to ship really
 + * carries this patch instead of quietly repackaging a stale build. */
-+#define RDPFLOW_FLOATBAR_STAMP "rdpflow-floatbar-stamp:15"
++#define RDPFLOW_FLOATBAR_STAMP "rdpflow-floatbar-stamp:16"
 +
 +/* RDPFlow custom: light flat oversized floatbar (mstsc-like).
 + * All metrics are derived from the session width at runtime (see create_floatbar),
@@ -55,9 +55,11 @@
 +#define FLOATBAR_COLOR_BACKGROUND FLOATBAR_RGB(0xF8, 0xFA, 0xFD)
 +#define FLOATBAR_BUTTON_PAD 8
 +#define FLOATBAR_BUTTON_GAP 2
-+/* RDPFlow custom: hover reveal timing. The bar slides instead of jumping, and a
-+ * short grace period keeps it from vanishing when the pointer grazes the edge. */
-+#define FLOATBAR_ANIM_MS 180
++/* RDPFlow custom: hover reveal timing. The bar slides on a critically damped
++ * spring -- it starts from rest, never overshoots, and a target that flips
++ * mid-slide keeps position and velocity instead of restarting. A short grace
++ * period keeps the bar from vanishing when the pointer grazes the edge. */
++#define FLOATBAR_SPRING_OMEGA 24.0
 +#define FLOATBAR_ANIM_TICK_MS 16
 +#define FLOATBAR_HIDE_DELAY_MS 420
 +#define FLOATBAR_START_VISIBLE_MS 1400
@@ -67,7 +69,7 @@
  
  #define XF_FLOATBAR_FLAG_POSITION_MASK 0x00C0
  #define XF_FLOATBAR_FLAG_POSITION_LEFT 0x0040
-@@ -77,7 +102,41 @@
+@@ -77,7 +104,57 @@
  	int y;
  	int width;
  	int height;
@@ -92,12 +94,28 @@
 +	 * a remote paint touches the bar rectangle, so the glass follows the desktop. */
 +	BOOL backdrop_dirty;
 +	UINT64 backdrop_tick;
-+	int anim_from_y;
-+	int anim_to_y;
++	/* RDPFlow custom: hover reveal state. anim_a/anim_b/anim_start are the
++	 * analytic solution of a critically damped spring for the current target:
++	 * y(t) = target + (a + b t) * exp(-omega t). Retargeting samples the current
++	 * position and velocity into a new segment, so frames never jump, however
++	 * late they arrive and whatever direction the target flips to. */
++	double anim_a;
++	double anim_b;
++	double anim_target;
 +	UINT64 anim_start;
++	UINT64 anim_next_frame;
 +	UINT64 hide_deadline;
 +	UINT64 last_poll;
 +	BOOL animating;
++	/* RDPFlow custom: the bar is rendered once at its visible rest position into
++	 * an ARGB32 image and only blitted while it slides. Re-sampling the desktop,
++	 * blurring and rasterising at 2x on every frame was what made the reveal
++	 * stutter. State changes (hover, title, size, desktop under the bar) drop the
++	 * cache and render once. */
++	cairo_surface_t* cache;
++	int cache_width;
++	int cache_height;
++	BOOL cache_valid;
 +	int session_width;
 +	int session_height;
 +	BOOL peek_pending;
@@ -109,7 +127,7 @@
  	int last_motion_x_root;
  	int last_motion_y_root;
  	BOOL locked;
-@@ -89,11 +148,13 @@
+@@ -89,11 +166,15 @@
  	BOOL created;
  	Window root_window;
  	char* title;
@@ -119,17 +137,22 @@
  
  static void xf_floatbar_button_free(xfContext* xfc, xfFloatbarButton* button);
 +static void xf_floatbar_event_expose(xfFloatbar* floatbar);
++static void xf_floatbar_invalidate_cache(xfFloatbar* floatbar);
++static void xf_floatbar_ensure_cache(xfFloatbar* floatbar);
 +static void xf_floatbar_button_update_positon(xfFloatbar* floatbar);
 +static void xf_floatbar_poll(xfFloatbar* floatbar);
  
  WINPR_ATTR_MALLOC(xf_floatbar_button_free, 1)
  static xfFloatbarButton* xf_floatbar_new_button(xfFloatbar* floatbar, int type);
-@@ -137,7 +198,13 @@
+@@ -137,7 +218,16 @@
  		return FALSE;
  
  	floatbar->locked = !((floatbar->locked));
 -	return xf_floatbar_hide_and_show(floatbar);
 +	floatbar->hide_deadline = 0;
++	/* The pinned state changes the button drawing, so drop the cached image before
++	 * asking hide_and_show() to reveal the bar again. */
++	xf_floatbar_invalidate_cache(floatbar);
 +	xf_floatbar_hide_and_show(floatbar);
 +
 +	/* Repaint the whole bar so the pinned state shows at once even though the
@@ -139,7 +162,7 @@
  }
  
  BOOL xf_floatbar_set_root_y(xfFloatbar* floatbar, int y)
-@@ -145,10 +212,110 @@
+@@ -145,10 +235,144 @@
  	if (!floatbar)
  		return FALSE;
  
@@ -147,9 +170,9 @@
 +	/* Callers hand over window-relative coordinates; the show/hide test is in the
 +	 * session window's frame, which is only the same thing at (0,0). */
 +	floatbar->last_motion_y_root = y + floatbar->root_offset_y;
- 	return TRUE;
- }
- 
++	return TRUE;
++}
++
 +/* RDPFlow custom: XI2 motion events report root coordinates; the hide/show logic
 + * compares against the session window frame, so subtract the window origin. */
 +BOOL xf_floatbar_set_root_position(xfFloatbar* floatbar, int root_x, int root_y)
@@ -161,9 +184,9 @@
 +	 * event->x_root; y is kept in the session window's frame for the hot zone. */
 +	floatbar->last_motion_x_root = root_x;
 +	floatbar->last_motion_y_root = root_y - floatbar->root_offset_y;
-+	return TRUE;
-+}
-+
+ 	return TRUE;
+ }
+ 
 +/* RDPFlow custom: called after the client painted a region (window coordinates).
 + * If it overlaps the visible bar, schedule a glass backdrop refresh. */
 +void xf_floatbar_notify_paint(xfFloatbar* floatbar, int x, int y, int w, int h)
@@ -189,51 +212,82 @@
 +	return -(floatbar->height > 0 ? floatbar->height : 1);
 +}
 +
-+static void xf_floatbar_animate_to(xfFloatbar* floatbar, int target)
++/* RDPFlow custom: evaluate the analytic critically damped spring for the current
++ * segment. Returns the continuous position (device px) and velocity (px/s). */
++static void xf_floatbar_anim_eval(const xfFloatbar* floatbar, UINT64 now, double* pos,
++                                  double* vel)
 +{
++	const double w = FLOATBAR_SPRING_OMEGA;
++	const double t = (double)(now - floatbar->anim_start) / 1000.0;
++	const double decay = exp(-w * t);
++	const double u = floatbar->anim_a + floatbar->anim_b * t;
++
++	if (pos)
++		*pos = floatbar->anim_target + u * decay;
++	if (vel)
++		*vel = (floatbar->anim_b - w * u) * decay;
++}
++
++/* RDPFlow custom: point the spring at a new target. An unchanged target is a
++ * no-op; a target flip (the pointer leaves mid-slide, then comes back) samples
++ * the current position and velocity as the new segment's start, so the bar
++ * decelerates and reverses instead of restarting with a velocity jump. */
++static void xf_floatbar_animate_to(xfFloatbar* floatbar, int target, UINT64 now)
++{
++	double pos = (double)floatbar->y;
++	double vel = 0.0;
++
 +	if (floatbar->animating)
 +	{
-+		if (floatbar->anim_to_y == target)
++		if (floatbar->anim_target == (double)target)
 +			return;
++		xf_floatbar_anim_eval(floatbar, now, &pos, &vel);
 +	}
 +	else if (floatbar->y == target)
 +	{
-+		floatbar->anim_to_y = target;
++		floatbar->anim_target = (double)target;
 +		return;
 +	}
 +
-+	floatbar->anim_from_y = floatbar->y;
-+	floatbar->anim_to_y = target;
-+	floatbar->anim_start = GetTickCount64();
++	floatbar->anim_target = (double)target;
++	floatbar->anim_a = pos - floatbar->anim_target;
++	floatbar->anim_b = vel + FLOATBAR_SPRING_OMEGA * floatbar->anim_a;
++	floatbar->anim_start = now;
++	floatbar->anim_next_frame = now;
 +	floatbar->animating = TRUE;
 +}
 +
-+/* RDPFlow custom: ease-out cubic. Called once per frame; XMoveWindow is only
-+ * issued when the rounded position actually changed, so a still frame costs
-+ * nothing and the X server never sees two moves for one pixel. */
-+static void xf_floatbar_advance_animation(xfFloatbar* floatbar)
++/* RDPFlow custom: sample the spring once per tick. XMoveWindow is only issued
++ * when the rounded position actually changed; the motion itself depends only on
++ * elapsed time, so a late frame skips ahead instead of slowing the slide down. */
++static void xf_floatbar_advance_animation(xfFloatbar* floatbar, UINT64 now)
 +{
 +	if (!floatbar->animating)
++		return;
++
++	/* Keep a steady frame cadence. hide_and_show() also runs on every motion and
++	 * expose event; advancing the bar there as well made frames bunch up and
++	 * stall. A retarget sets anim_next_frame to now, so direction changes still
++	 * take effect on the same pass. */
++	if (now < floatbar->anim_next_frame)
 +		return;
 +
 +	xfContext* xfc = floatbar->xfc;
 +	WINPR_ASSERT(xfc);
 +	WINPR_ASSERT(xfc->display);
 +
-+	const UINT64 now = GetTickCount64();
-+	const UINT64 elapsed = now - floatbar->anim_start;
-+	int y = floatbar->anim_to_y;
++	double pos = floatbar->anim_target;
++	xf_floatbar_anim_eval(floatbar, now, &pos, nullptr);
 +
-+	if (elapsed < FLOATBAR_ANIM_MS)
++	/* Snap once the remaining travel is below half a device pixel: the last
++	 * rounded step would otherwise be invisible but keep the spring alive. */
++	if (fabs(pos - floatbar->anim_target) < 0.5)
 +	{
-+		const double t = (double)elapsed / (double)FLOATBAR_ANIM_MS;
-+		const double eased = 1.0 - (1.0 - t) * (1.0 - t) * (1.0 - t);
-+		y = floatbar->anim_from_y +
-+		    (int)lround((double)(floatbar->anim_to_y - floatbar->anim_from_y) * eased);
-+	}
-+	else
++		pos = floatbar->anim_target;
 +		floatbar->animating = FALSE;
++	}
 +
++	const int y = (int)lround(pos);
 +	if (y != floatbar->y)
 +	{
 +		floatbar->y = y;
@@ -243,15 +297,18 @@
 +		 * flush a frame can sit in the buffer until the next unrelated request and
 +		 * the slide arrives in bursts. */
 +		XFlush(xfc->display);
-+		/* the glass backdrop follows the bar while it slides */
-+		floatbar->backdrop_dirty = TRUE;
 +	}
++
++	if (floatbar->animating)
++		floatbar->anim_next_frame += FLOATBAR_ANIM_TICK_MS;
++	if (floatbar->animating && (floatbar->anim_next_frame <= now))
++		floatbar->anim_next_frame = now + FLOATBAR_ANIM_TICK_MS;
 +}
 +
  BOOL xf_floatbar_hide_and_show(xfFloatbar* floatbar)
  {
  	xfContext* xfc = nullptr;
-@@ -163,24 +330,271 @@
+@@ -163,24 +387,291 @@
  	WINPR_ASSERT(xfc);
  	WINPR_ASSERT(xfc->display);
  
@@ -259,7 +316,9 @@
 +	const UINT64 now = GetTickCount64();
 +
 +	if ((now - floatbar->last_poll) >= FLOATBAR_POLL_MS)
-+	{
+ 	{
+-		if ((floatbar->mode == XF_FLOATBAR_MODE_NONE) && (floatbar->last_motion_y_root > 10) &&
+-		    (floatbar->y > (FLOATBAR_HEIGHT * -1)))
 +		floatbar->last_poll = now;
 +		xf_floatbar_poll(floatbar);
 +	}
@@ -276,9 +335,7 @@
 +	if (show)
 +		floatbar->hide_deadline = 0;
 +	else if (floatbar->y > hidden_y)
- 	{
--		if ((floatbar->mode == XF_FLOATBAR_MODE_NONE) && (floatbar->last_motion_y_root > 10) &&
--		    (floatbar->y > (FLOATBAR_HEIGHT * -1)))
++	{
 +		/* Still on screen but the pointer left: keep it for a moment so a short
 +		 * excursion does not make it flicker, then slide it away. */
 +		if (floatbar->hide_deadline == 0)
@@ -288,22 +345,35 @@
 +			show = TRUE;
 +	}
 +
-+	xf_floatbar_animate_to(floatbar, show ? 0 : hidden_y);
-+	xf_floatbar_advance_animation(floatbar);
++	const int target = show ? 0 : hidden_y;
++	const BOOL reveal = show && !floatbar->animating && (floatbar->y != target);
++	xf_floatbar_animate_to(floatbar, target, now);
++	if (reveal)
++	{
++		/* Sample the desktop once, before the slide starts. The reveal then only
++		 * moves the window and blits this image: no per-frame XGetImage/blur. */
++		floatbar->backdrop_dirty = FALSE;
++		floatbar->backdrop_tick = now;
++		xf_floatbar_invalidate_cache(floatbar);
++		xf_floatbar_ensure_cache(floatbar);
++	}
++	xf_floatbar_advance_animation(floatbar, now);
 +
 +	/* Refresh the frosted backdrop when remote content under the bar changed.
 +	 * Throttled to ~30 ms so a busy remote desktop does not repaint the bar on
-+	 * every single dirty rectangle; animation frames bypass the throttle. */
++	 * every single dirty rectangle. While the bar slides, the cached image is
++	 * reused and the refresh waits until it comes to rest. */
 +	if (floatbar->backdrop_dirty && ((floatbar->y + floatbar->height) > 0))
 +	{
 +		const UINT64 tick = GetTickCount64();
-+		if (floatbar->animating || ((tick - floatbar->backdrop_tick) >= 30))
++		if (!floatbar->animating && ((tick - floatbar->backdrop_tick) >= 30))
  		{
 -			floatbar->y = floatbar->y - 1;
 -			LogDynAndXMoveWindow(xfc->log, xfc->display, floatbar->handle, floatbar->x,
 -			                     floatbar->y);
 +			floatbar->backdrop_dirty = FALSE;
 +			floatbar->backdrop_tick = tick;
++			xf_floatbar_invalidate_cache(floatbar);
 +			xf_floatbar_event_expose(floatbar);
  		}
 -		else if (floatbar->y < 0 && (floatbar->last_motion_y_root < 10))
@@ -319,7 +389,13 @@
 +	const UINT64 now = GetTickCount64();
 +
 +	if (floatbar->animating)
-+		return FLOATBAR_ANIM_TICK_MS;
++	{
++		/* Wake at the next frame boundary; if the loop was busy and the frame is
++		 * already due, ask for an immediate pass instead of sleeping 16 ms. */
++		if (now < floatbar->anim_next_frame)
++			return (DWORD)(floatbar->anim_next_frame - now);
++		return 0;
++	}
 +
 +	if (floatbar->backdrop_dirty && ((floatbar->y + floatbar->height) > 0))
 +	{
@@ -468,6 +544,7 @@
 +	                  WINPR_ASSERTING_INT_CAST(uint32_t, height));
 +
 +	floatbar->backdrop_dirty = TRUE;
++	xf_floatbar_invalidate_cache(floatbar);
 +
 +	if (resized)
 +	{
@@ -534,7 +611,7 @@
  }
  
  WINPR_ATTR_NODISCARD
-@@ -202,6 +616,16 @@
+@@ -202,6 +693,16 @@
  	if (status != 1)
  		return FALSE;
  
@@ -551,7 +628,7 @@
  	switch (floatbar->flags & XF_FLOATBAR_FLAG_POSITION_MASK)
  	{
  		case XF_FLOATBAR_FLAG_POSITION_LEFT:
-@@ -209,11 +633,11 @@
+@@ -209,11 +710,11 @@
  			break;
  
  		case XF_FLOATBAR_FLAG_POSITION_RIGHT:
@@ -565,7 +642,7 @@
  			break;
  	}
  
-@@ -221,17 +645,20 @@
+@@ -221,17 +722,23 @@
  	if (floatbar->x < 0)
  		floatbar->x = 0;
  
@@ -589,11 +666,14 @@
 +	    CopyFromParent, 0, nullptr);
 +	floatbar->width = bar_width;
  	floatbar->mode = XF_FLOATBAR_MODE_NONE;
-+	XSetWindowBackground(xfc->display, floatbar->handle, BlackPixel(xfc->display, xfc->screen_number));
++	/* RDPFlow custom: no server-side background erase. The whole bar is painted
++	 * from the cache; erasing each newly exposed row to black first made the edge
++	 * flash during the slide. */
++	XSetWindowBackgroundPixmap(xfc->display, floatbar->handle, None);
  	floatbar->buttons[0] = xf_floatbar_new_button(floatbar, XF_FLOATBAR_BUTTON_CLOSE);
  	floatbar->buttons[1] = xf_floatbar_new_button(floatbar, XF_FLOATBAR_BUTTON_RESTORE);
  	floatbar->buttons[2] = xf_floatbar_new_button(floatbar, XF_FLOATBAR_BUTTON_MINIMIZE);
-@@ -241,12 +668,20 @@
+@@ -241,12 +748,20 @@
  	                          FocusChangeMask | LeaveWindowMask | EnterWindowMask |
  	                          StructureNotifyMask | PropertyChangeMask);
  	floatbar->created = TRUE;
@@ -615,7 +695,7 @@
  	bool visible = False;
  	xfContext* xfc = nullptr;
  
-@@ -270,30 +705,49 @@
+@@ -270,30 +785,49 @@
  		if (!create_floatbar(floatbar))
  			return FALSE;
  
@@ -674,7 +754,7 @@
  xfFloatbarButton* xf_floatbar_new_button(xfFloatbar* floatbar, int type)
  {
  	xfFloatbarButton* button = nullptr;
-@@ -309,22 +763,22 @@
+@@ -309,22 +843,22 @@
  	switch (type)
  	{
  		case XF_FLOATBAR_BUTTON_CLOSE:
@@ -701,7 +781,7 @@
  			button->onclick = xf_floatbar_button_onclick_locked;
  			break;
  
-@@ -332,15 +786,13 @@
+@@ -332,15 +866,13 @@
  			break;
  	}
  
@@ -723,7 +803,7 @@
  	return button;
  }
  
-@@ -376,20 +828,6 @@
+@@ -376,20 +908,6 @@
  	floatbar->xfc = xfc;
  	floatbar->locked = (flags & 0x0002) != 0;
  	xf_floatbar_toggle_fullscreen(floatbar, FALSE);
@@ -744,7 +824,7 @@
  	return floatbar;
  fail:
  	WINPR_PRAGMA_DIAG_PUSH
-@@ -399,246 +837,925 @@
+@@ -399,284 +917,1074 @@
  	return nullptr;
  }
  
@@ -905,17 +985,12 @@
 +	floatbar->shape_height = floatbar->height;
 +	floatbar->shape_mode = mode;
 +}
- 
--	WINPR_ASSERT(len <= INT32_MAX / 2);
--	const int fx = floatbar->width / 2 - (int)len * 2;
--	if (floatbar->fontSet != nullptr)
++
 +static void xf_floatbar_rounded_rect(cairo_t* cr, double x, double y, double w, double h,
 +                                     double r)
 +{
 +	if (r <= 0.0)
- 	{
--		XmbDrawString(display, floatbar->handle, floatbar->fontSet, gc, fx, 15, floatbar->title,
--		              (int)len);
++	{
 +		cairo_rectangle(cr, x, y, w, h);
 +		return;
 +	}
@@ -959,10 +1034,9 @@
 +		cairo_line_to(cr, -2.7, -1.6);
 +		cairo_arc(cr, 0, -1.6, 2.7, M_PI, 0);
 +		cairo_line_to(cr, 2.7, 0.4);
- 	}
- 	else
- 	{
--		XDrawString(display, floatbar->handle, gc, fx, 15, floatbar->title, (int)len);
++	}
++	else
++	{
 +		cairo_move_to(cr, -2.7, 0.4);
 +		cairo_line_to(cr, -2.7, -1.6);
 +		cairo_arc(cr, 0, -1.6, 2.7, M_PI, 0);
@@ -1053,9 +1127,14 @@
 +                                  int radius, BOOL horizontal)
 +{
 +	const int span = 2 * radius + 1;
-+
+ 
+-	WINPR_ASSERT(len <= INT32_MAX / 2);
+-	const int fx = floatbar->width / 2 - (int)len * 2;
+-	if (floatbar->fontSet != nullptr)
 +	if (horizontal)
-+	{
+ 	{
+-		XmbDrawString(display, floatbar->handle, floatbar->fontSet, gc, fx, 15, floatbar->title,
+-		              (int)len);
 +		for (int y = 0; y < h; y++)
 +		{
 +			const uint32_t* srow = src + (size_t)y * (size_t)stride;
@@ -1090,9 +1169,10 @@
 +				sb += (int)(pi & 0xff) - (int)(po & 0xff);
 +			}
 +		}
-+	}
-+	else
-+	{
+ 	}
+ 	else
+ 	{
+-		XDrawString(display, floatbar->handle, gc, fx, 15, floatbar->title, (int)len);
 +		for (int x = 0; x < w; x++)
 +		{
 +			int sr = 0, sg = 0, sb = 0;
@@ -1144,7 +1224,8 @@
 +	const int stride = cairo_image_surface_get_stride(surface);
 +	if ((w <= 0) || (h <= 0) || (stride <= 0) || ((stride % 4) != 0))
 +		return;
-+
+ 
+-	for (size_t i = 0; i < size; i++)
 +	int limit = (w < h ? w : h) / 2 - 1;
 +	if (limit < 1)
 +		limit = 1;
@@ -1152,8 +1233,7 @@
 +		radius = limit;
 +	if (radius < 1)
 +		return;
- 
--	for (size_t i = 0; i < size; i++)
++
 +	unsigned char* data = cairo_image_surface_get_data(surface);
 +	if (!data)
 +		return;
@@ -1221,7 +1301,7 @@
 + * anti-aliased corners outside the pill) and a blurred copy (the frosted glass).
 + * Returns FALSE when no usable framebuffer is available; the caller then paints
 + * the flat fallback and the window keeps its pill-shaped bounding mask. */
-+static BOOL xf_floatbar_sample_backdrop(xfFloatbar* floatbar, int width, int height,
++static BOOL xf_floatbar_sample_backdrop(xfFloatbar* floatbar, int bar_y, int width, int height,
 +                                        cairo_surface_t** raw_out, cairo_surface_t** blurred_out)
  {
 -	xfFloatbarButton* button = nullptr;
@@ -1235,12 +1315,12 @@
 -	const size_t size = ARRAYSIZE(floatbar->buttons);
 +	WINPR_ASSERT(xfc);
 +	WINPR_ASSERT(xfc->display);
-+
+ 
+-	for (size_t i = 0; i < size; i++)
 +	rdpSettings* settings = xfc->common.context.settings;
 +	if (!xfc->primary || !settings || (width <= 0) || (height <= 0))
 +		return FALSE;
- 
--	for (size_t i = 0; i < size; i++)
++
 +#ifdef WITH_XRENDER
 +	/* When neither SmartSizing nor multitouch is on, gfx updates may go straight
 +	 * to the window and the offscreen primary is not kept current. Do not show
@@ -1289,7 +1369,7 @@
 -				    floatbar->width - FLOATBAR_BORDER - FLOATBAR_BUTTON_WIDTH * button->type;
 -				break;
 +	const double left_d = ((double)floatbar->x - (double)off_x) * scale_x;
-+	const double top_d = ((double)floatbar->y - (double)off_y) * scale_y;
++	const double top_d = ((double)bar_y - (double)off_y) * scale_y;
 +	const double right_d = left_d + (double)width * scale_x;
 +	const double bottom_d = top_d + (double)height * scale_y;
 +
@@ -1338,7 +1418,7 @@
 +		cairo_surface_destroy(src);
 +		XDestroyImage(img);
 +		return FALSE;
- 	}
++	}
 +	unsigned char* sd = cairo_image_surface_get_data(src);
 +	const int ss = cairo_image_surface_get_stride(src);
 +	for (int row = 0; row < ch; row++)
@@ -1387,7 +1467,7 @@
 +		cairo_surface_destroy(blurred);
 +		cairo_surface_destroy(raw);
 +		return FALSE;
-+	}
+ 	}
 +	cairo_t* bc = cairo_create(blurred);
 +	cairo_set_operator(bc, CAIRO_OPERATOR_SOURCE);
 +	cairo_set_source_surface(bc, raw, 0, 0);
@@ -1529,25 +1609,25 @@
 -	if (!(button->focus))
 -		LogDynAndXSetForeground(floatbar->xfc->log, xfc->display, gc,
 -		                        xf_floatbar_get_color(floatbar, FLOATBAR_COLOR_BACKGROUND));
-+/* RDPFlow custom: paint the whole bar (glass backdrop, rim, title and the four
-+ * button glyphs) with cairo in one surface. The title uses the toy API ("Sans"),
-+ * which maps to the desktop's configured sans-serif through fontconfig and picks
-+ * CJK fallback glyphs for names like 公司WIN. */
-+static void xf_floatbar_draw_surface(xfFloatbar* floatbar, Display* display, Drawable target,
-+                                     int width, int height)
++/* RDPFlow custom: render the whole bar (glass backdrop, rim, title and the four
++ * button glyphs) into the cached ARGB32 image at the bar's visible rest position.
++ * The title uses the toy API ("Sans"), which maps to the desktop's configured
++ * sans-serif through fontconfig and picks CJK fallback glyphs for names like
++ * 公司WIN. Returns FALSE when the image cannot be created. */
++static BOOL xf_floatbar_render_cache(xfFloatbar* floatbar)
 +{
 +	xfContext* xfc = floatbar->xfc;
 +	WINPR_ASSERT(xfc);
-+	WINPR_ASSERT(display);
++	WINPR_ASSERT(xfc->display);
 +
-+	XWindowAttributes attr = WINPR_C_ARRAY_INIT;
-+	Visual* visual = DefaultVisual(display, DefaultScreen(display));
-+	if (XGetWindowAttributes(display, target, &attr) != 0)
-+		visual = attr.visual;
++	const int width = floatbar->width;
++	const int height = floatbar->height;
++	if ((width <= 0) || (height <= 0))
++		return FALSE;
 +
 +	cairo_surface_t* raw = nullptr;
 +	cairo_surface_t* blurred = nullptr;
-+	const BOOL glass = xf_floatbar_sample_backdrop(floatbar, width, height, &raw, &blurred);
++	const BOOL glass = xf_floatbar_sample_backdrop(floatbar, 0, width, height, &raw, &blurred);
 +	xf_floatbar_apply_shape(floatbar, glass);
 +
 +	/* Render at 2x and let cairo downscale with a good filter: thin strokes and
@@ -1564,7 +1644,7 @@
 +		if (raw)
 +			cairo_surface_destroy(raw);
 +		xf_floatbar_apply_shape(floatbar, FALSE);
-+		return;
++		return FALSE;
 +	}
 +	cairo_t* cr = cairo_create(canvas);
 +	cairo_scale(cr, (double)ss, (double)ss);
@@ -1665,13 +1745,7 @@
 +	{
 +		cairo_select_font_face(cr, FLOATBAR_FONT_FAMILY, CAIRO_FONT_SLANT_NORMAL,
 +		                       CAIRO_FONT_WEIGHT_BOLD);
- 
--	LogDynAndXSetBackground(xfc->log, xfc->display, gc,
--	                        xf_floatbar_get_color(floatbar, FLOATBAR_COLOR_FOREGROUND));
--	XCopyPlane(xfc->display, pattern, button->handle, gc, 0, 0, FLOATBAR_BUTTON_WIDTH,
--	           FLOATBAR_BUTTON_WIDTH, 0, 0, 1);
--	LogDynAndXFreePixmap(xfc->log, xfc->display, pattern);
--	LogDynAndXFreeGC(xfc->log, xfc->display, gc);
++
 +		double px = height * 0.5;
 +		cairo_text_extents_t extents = WINPR_C_ARRAY_INIT;
 +		for (;;)
@@ -1682,7 +1756,13 @@
 +				break;
 +			px -= 0.5 * s;
 +		}
-+
+ 
+-	LogDynAndXSetBackground(xfc->log, xfc->display, gc,
+-	                        xf_floatbar_get_color(floatbar, FLOATBAR_COLOR_FOREGROUND));
+-	XCopyPlane(xfc->display, pattern, button->handle, gc, 0, 0, FLOATBAR_BUTTON_WIDTH,
+-	           FLOATBAR_BUTTON_WIDTH, 0, 0, 1);
+-	LogDynAndXFreePixmap(xfc->log, xfc->display, pattern);
+-	LogDynAndXFreeGC(xfc->log, xfc->display, gc);
 +		cairo_save(cr);
 +		cairo_rectangle(cr, left, 0, avail, height);
 +		cairo_clip(cr);
@@ -1714,103 +1794,114 @@
 +	cairo_destroy(cr);
 +	cairo_surface_flush(canvas);
 +
-+	cairo_surface_t* surface =
-+	    cairo_xlib_surface_create(display, target, visual, width, height);
-+	cairo_t* out = cairo_create(surface);
-+	cairo_save(out);
++	cairo_surface_t* cache = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, width, height);
++	if (cairo_surface_status(cache) != CAIRO_STATUS_SUCCESS)
++	{
++		cairo_surface_destroy(cache);
++		cairo_surface_destroy(canvas);
++		if (blurred)
++			cairo_surface_destroy(blurred);
++		if (raw)
++			cairo_surface_destroy(raw);
++		return FALSE;
++	}
++	cairo_t* out = cairo_create(cache);
 +	cairo_scale(out, 1.0 / (double)ss, 1.0 / (double)ss);
 +	cairo_set_source_surface(out, canvas, 0, 0);
 +	cairo_pattern_set_filter(cairo_get_source(out), CAIRO_FILTER_GOOD);
 +	cairo_set_operator(out, CAIRO_OPERATOR_SOURCE);
 +	cairo_paint(out);
-+	cairo_restore(out);
 +	cairo_destroy(out);
-+	cairo_surface_flush(surface);
-+	cairo_surface_destroy(surface);
++	cairo_surface_flush(cache);
 +	cairo_surface_destroy(canvas);
 +	if (blurred)
 +		cairo_surface_destroy(blurred);
 +	if (raw)
 +		cairo_surface_destroy(raw);
++
++	if (floatbar->cache)
++		cairo_surface_destroy(floatbar->cache);
++	floatbar->cache = cache;
++	floatbar->cache_width = width;
++	floatbar->cache_height = height;
++	floatbar->cache_valid = TRUE;
++	return TRUE;
  }
  
 -static void xf_floatbar_button_event_buttonpress(xfFloatbar* floatbar, const XButtonEvent* event)
-+static void xf_floatbar_event_expose(xfFloatbar* floatbar)
++static void xf_floatbar_invalidate_cache(xfFloatbar* floatbar)
  {
 -	WINPR_ASSERT(event);
 -	xfFloatbarButton* button = xf_floatbar_get_button(floatbar, event->window);
 +	WINPR_ASSERT(floatbar);
-+	WINPR_ASSERT(floatbar->xfc);
-+	Display* display = floatbar->xfc->display;
-+	WINPR_ASSERT(display);
  
 -	if (button)
 -		button->clicked = TRUE;
-+	xf_floatbar_draw_surface(floatbar, display, floatbar->handle, floatbar->width,
-+	                         floatbar->height);
++	if (floatbar->cache)
++		cairo_surface_destroy(floatbar->cache);
++	floatbar->cache = nullptr;
++	floatbar->cache_width = 0;
++	floatbar->cache_height = 0;
++	floatbar->cache_valid = FALSE;
  }
  
 -static void xf_floatbar_button_event_buttonrelease(xfFloatbar* floatbar, const XButtonEvent* event)
-+static void xf_floatbar_button_update_positon(xfFloatbar* floatbar)
++static void xf_floatbar_ensure_cache(xfFloatbar* floatbar)
  {
 -	xfFloatbarButton* button = nullptr;
 +	WINPR_ASSERT(floatbar);
-+
-+	for (size_t i = 0; i < ARRAYSIZE(floatbar->buttons); i++)
-+	{
-+		xfFloatbarButton* button = floatbar->buttons[i];
-+		if (!button)
-+			continue;
  
-+		switch (button->type)
-+		{
-+			case XF_FLOATBAR_BUTTON_CLOSE:
-+				button->x = xf_floatbar_right_button_x(floatbar, 0);
-+				break;
-+			case XF_FLOATBAR_BUTTON_RESTORE:
-+				button->x = xf_floatbar_right_button_x(floatbar, 1);
-+				break;
-+			case XF_FLOATBAR_BUTTON_MINIMIZE:
-+				button->x = xf_floatbar_right_button_x(floatbar, 2);
-+				break;
-+			case XF_FLOATBAR_BUTTON_LOCKED:
-+				button->x = floatbar->btn_pad;
-+				break;
-+			default:
-+				break;
-+		}
-+		button->y = (floatbar->height - floatbar->btn_width) / 2;
-+	}
-+	xf_floatbar_event_expose(floatbar);
++	if (floatbar->cache_valid && (floatbar->cache_width == floatbar->width) &&
++	    (floatbar->cache_height == floatbar->height))
++		return;
++	xf_floatbar_invalidate_cache(floatbar);
++	xf_floatbar_render_cache(floatbar);
 +}
 +
-+static xfFloatbarButton* xf_floatbar_button_at(xfFloatbar* floatbar, int x, int y)
++/* RDPFlow custom: blit the cached bar onto its X window. Rows exposed by moving
++ * the window only need a copy from memory, not a new XGetImage + blur + 2x
++ * rasterisation. */
++static void xf_floatbar_paint_cache(xfFloatbar* floatbar)
 +{
  	WINPR_ASSERT(floatbar);
 -	WINPR_ASSERT(event);
-+	const int size = floatbar->btn_width;
++	WINPR_ASSERT(floatbar->xfc);
++	WINPR_ASSERT(floatbar->xfc->display);
++	if (!floatbar->cache_valid || !floatbar->cache)
++		return;
++
++	Display* display = floatbar->xfc->display;
++	Visual* visual = floatbar->xfc->visual;
++	if (!visual)
++		visual = DefaultVisual(display, DefaultScreen(display));
++
++	cairo_surface_t* surface = cairo_xlib_surface_create(display, floatbar->handle, visual,
++	                                                     floatbar->width, floatbar->height);
++	cairo_t* cr = cairo_create(surface);
++	cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE);
++	cairo_set_source_surface(cr, floatbar->cache, 0, 0);
++	cairo_paint(cr);
++	cairo_destroy(cr);
++	cairo_surface_flush(surface);
++	cairo_surface_destroy(surface);
++}
  
 -	button = xf_floatbar_get_button(floatbar, event->window);
-+	for (size_t i = 0; i < ARRAYSIZE(floatbar->buttons); i++)
-+	{
-+		xfFloatbarButton* button = floatbar->buttons[i];
-+		if (!button)
-+			continue;
-+		if ((x >= button->x) && (x < button->x + size) && (y >= button->y) &&
-+		    (y < button->y + size))
-+			return button;
-+	}
-+	return nullptr;
-+}
-+
-+static void xf_floatbar_update_hover(xfFloatbar* floatbar, int x, int y)
++static void xf_floatbar_event_expose(xfFloatbar* floatbar)
 +{
 +	WINPR_ASSERT(floatbar);
-+	xfFloatbarButton* over = nullptr;
-+	if (floatbar->mode == XF_FLOATBAR_MODE_NONE)
-+		over = xf_floatbar_button_at(floatbar, x, y);
++	WINPR_ASSERT(floatbar->xfc);
++	WINPR_ASSERT(floatbar->xfc->display);
++
++	xf_floatbar_ensure_cache(floatbar);
++	xf_floatbar_paint_cache(floatbar);
++}
  
 -	if (button)
++static void xf_floatbar_button_update_positon(xfFloatbar* floatbar)
++{
++	WINPR_ASSERT(floatbar);
++
 +	BOOL changed = FALSE;
 +	for (size_t i = 0; i < ARRAYSIZE(floatbar->buttons); i++)
  	{
@@ -1820,24 +1911,52 @@
 +		xfFloatbarButton* button = floatbar->buttons[i];
 +		if (!button)
 +			continue;
-+		const BOOL focus = (button == over);
-+		if (button->focus != focus)
++
++		int x = button->x;
++		switch (button->type)
 +		{
-+			button->focus = focus;
++			case XF_FLOATBAR_BUTTON_CLOSE:
++				x = xf_floatbar_right_button_x(floatbar, 0);
++				break;
++			case XF_FLOATBAR_BUTTON_RESTORE:
++				x = xf_floatbar_right_button_x(floatbar, 1);
++				break;
++			case XF_FLOATBAR_BUTTON_MINIMIZE:
++				x = xf_floatbar_right_button_x(floatbar, 2);
++				break;
++			case XF_FLOATBAR_BUTTON_LOCKED:
++				x = floatbar->btn_pad;
++				break;
++			default:
++				break;
++		}
++		const int y = (floatbar->height - floatbar->btn_width) / 2;
++		if ((button->x != x) || (button->y != y))
++		{
++			button->x = x;
++			button->y = y;
 +			changed = TRUE;
 +		}
- 	}
++	}
++	/* ConfigureNotify repeats unchanged geometry; only repaint when the layout
++	 * actually moved, and drop the cached image first. */
 +	if (changed)
++	{
++		xf_floatbar_invalidate_cache(floatbar);
 +		xf_floatbar_event_expose(floatbar);
+ 	}
  }
  
- static void xf_floatbar_event_buttonpress(xfFloatbar* floatbar, const XButtonEvent* event)
-@@ -646,21 +1763,29 @@
+-static void xf_floatbar_event_buttonpress(xfFloatbar* floatbar, const XButtonEvent* event)
++static xfFloatbarButton* xf_floatbar_button_at(xfFloatbar* floatbar, int x, int y)
+ {
  	WINPR_ASSERT(floatbar);
- 	WINPR_ASSERT(event);
+-	WINPR_ASSERT(event);
++	const int size = floatbar->btn_width;
  
 -	switch (event->button)
--	{
++	for (size_t i = 0; i < ARRAYSIZE(floatbar->buttons); i++)
+ 	{
 -		case Button1:
 -			if (event->x <= FLOATBAR_BORDER)
 -				floatbar->mode = XF_FLOATBAR_MODE_RESIZE_LEFT;
@@ -1845,13 +1964,54 @@
 -				floatbar->mode = XF_FLOATBAR_MODE_RESIZE_RIGHT;
 -			else
 -				floatbar->mode = XF_FLOATBAR_MODE_DRAGGING;
--
++		xfFloatbarButton* button = floatbar->buttons[i];
++		if (!button)
++			continue;
++		if ((x >= button->x) && (x < button->x + size) && (y >= button->y) &&
++		    (y < button->y + size))
++			return button;
++	}
++	return nullptr;
++}
+ 
 -			break;
-+	if (event->button != Button1)
-+		return;
++static void xf_floatbar_update_hover(xfFloatbar* floatbar, int x, int y)
++{
++	WINPR_ASSERT(floatbar);
++	xfFloatbarButton* over = nullptr;
++	if (floatbar->mode == XF_FLOATBAR_MODE_NONE)
++		over = xf_floatbar_button_at(floatbar, x, y);
  
 -		default:
 -			break;
++	BOOL changed = FALSE;
++	for (size_t i = 0; i < ARRAYSIZE(floatbar->buttons); i++)
++	{
++		xfFloatbarButton* button = floatbar->buttons[i];
++		if (!button)
++			continue;
++		const BOOL focus = (button == over);
++		if (button->focus != focus)
++		{
++			button->focus = focus;
++			changed = TRUE;
++		}
++	}
++	if (changed)
++	{
++		xf_floatbar_invalidate_cache(floatbar);
++		xf_floatbar_event_expose(floatbar);
+ 	}
+ }
+ 
++static void xf_floatbar_event_buttonpress(xfFloatbar* floatbar, const XButtonEvent* event)
++{
++	WINPR_ASSERT(floatbar);
++	WINPR_ASSERT(event);
++
++	if (event->button != Button1)
++		return;
++
 +	xfFloatbarButton* hit = xf_floatbar_button_at(floatbar, event->x, event->y);
 +	if (hit)
 +	{
@@ -1861,9 +2021,10 @@
 +			if (button)
 +				button->clicked = (button == hit);
 +		}
++		xf_floatbar_invalidate_cache(floatbar);
 +		xf_floatbar_event_expose(floatbar);
 +		return;
- 	}
++	}
 +
 +	if (event->x <= floatbar->border)
 +		floatbar->mode = XF_FLOATBAR_MODE_RESIZE_LEFT;
@@ -1872,10 +2033,10 @@
 +	else
 +		floatbar->mode = XF_FLOATBAR_MODE_DRAGGING;
 +	floatbar->last_motion_x_root = event->x_root;
- }
- 
++}
++
  static void xf_floatbar_event_buttonrelease(xfFloatbar* floatbar, const XButtonEvent* event)
-@@ -668,15 +1793,36 @@
+ {
  	WINPR_ASSERT(floatbar);
  	WINPR_ASSERT(event);
  
@@ -1906,6 +2067,7 @@
 +			if (floatbar->buttons[i])
 +				floatbar->buttons[i]->clicked = FALSE;
 +		}
++		xf_floatbar_invalidate_cache(floatbar);
 +		xf_floatbar_event_expose(floatbar);
 +		if (inside)
 +			active->onclick(floatbar);
@@ -1917,7 +2079,7 @@
  }
  
  static void xf_floatbar_resize(xfFloatbar* floatbar, const XMotionEvent* event)
-@@ -715,6 +1861,9 @@
+@@ -715,6 +2023,9 @@
  		                           WINPR_ASSERTING_INT_CAST(uint32_t, floatbar->height));
  		floatbar->x = x;
  		floatbar->width = width;
@@ -1927,7 +2089,7 @@
  	}
  }
  
-@@ -743,6 +1892,7 @@
+@@ -743,6 +2054,7 @@
  	/* update struct values for the next event */
  	floatbar->last_motion_x_root = floatbar->last_motion_x_root + movement;
  	floatbar->x = x;
@@ -1935,7 +2097,7 @@
  }
  
  static void xf_floatbar_event_motionnotify(xfFloatbar* floatbar, const XMotionEvent* event)
-@@ -770,45 +1920,16 @@
+@@ -770,45 +2082,16 @@
  	}
  	else
  	{
@@ -1948,11 +2110,11 @@
  	XFreeCursor(xfc->display, cursor);
  	floatbar->last_motion_x_root = event->x_root;
 -}
- 
+-
 -static void xf_floatbar_button_event_focusin(xfFloatbar* floatbar, const XAnyEvent* event)
 -{
 -	xfFloatbarButton* button = nullptr;
--
+ 
 -	WINPR_ASSERT(floatbar);
 -	WINPR_ASSERT(event);
 -
@@ -1984,7 +2146,7 @@
  }
  
  static void xf_floatbar_event_focusout(xfFloatbar* floatbar)
-@@ -833,20 +1954,7 @@
+@@ -833,20 +2116,7 @@
  	if (!floatbar->created)
  		return FALSE;
  
@@ -2006,7 +2168,7 @@
  }
  
  BOOL xf_floatbar_event_process(xfFloatbar* floatbar, const XEvent* event)
-@@ -857,14 +1965,13 @@
+@@ -857,14 +2127,13 @@
  	if (!floatbar->created)
  		return FALSE;
  
@@ -2025,7 +2187,7 @@
  			break;
  
  		case MotionNotify:
-@@ -872,58 +1979,45 @@
+@@ -872,58 +2141,45 @@
  			break;
  
  		case ButtonPress:
@@ -2100,6 +2262,14 @@
  }
  
  void xf_floatbar_button_free(xfContext* xfc, xfFloatbarButton* button)
+@@ -951,6 +2207,7 @@
+ 		return;
+ 
+ 	free(floatbar->title);
++	xf_floatbar_invalidate_cache(floatbar);
+ 	xfc = floatbar->xfc;
+ 	WINPR_ASSERT(xfc);
+ 
 --- a/client/X11/xf_floatbar.h
 +++ b/client/X11/xf_floatbar.h
 @@ -39,6 +39,10 @@

@@ -976,3 +976,27 @@ msgstr "{url} (from {source})"
 #: rdpflow/ui.py
 msgid "更新网络：{proxy}"
 msgstr "Update network: {proxy}"
+
+#: rdpflow/dialogs.py
+msgid "选择把本机哪个录音设备共享给远程。「自动」跟随系统默认输入设备；固定设备按 PulseAudio / PipeWire 的输入源名称下发。远程端始终只看到一台「远程音频输入」设备。"
+msgstr "Choose which local recording device to share with the remote desktop. Auto follows the system default input device; a fixed device is passed by its PulseAudio / PipeWire source name. The remote side always sees a single “Remote Audio Input” device."
+
+#: rdpflow/dialogs.py
+msgid "自动（{device}）"
+msgstr "Auto ({device})"
+
+#: rdpflow/dialogs.py
+msgid "自动（跟随系统默认）"
+msgstr "Auto (follow system default)"
+
+#: rdpflow/dialogs.py
+msgid "已保存的设备（当前不可用）：{device}"
+msgstr "Saved device (currently unavailable): {device}"
+
+#: rdpflow/dialogs.py
+msgid "麦克风输入设备"
+msgstr "Microphone input device"
+
+#: rdpflow/models.py
+msgid "麦克风设备名称包含不支持的字符"
+msgstr "The microphone device name contains unsupported characters"
